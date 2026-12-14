@@ -118,40 +118,19 @@ export const ChatComposer: React.FC = () => {
       onDrop={handleDrop}
       className="p-3 border-t border-white/[0.08] bg-[#050505] shrink-0 space-y-2"
     >
-      {/* Quick Command Chips + Model Selector */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
-          {chips.map((q) => (
-            <button
-              key={q.label}
-              type="button"
-              disabled={isAiExecuting}
-              onClick={() => runCutBridge(q.prompt)}
-              className="vercel-btn-secondary rounded-full px-2.5 h-7 text-[11px] text-[#A1A1A1] hover:text-white whitespace-nowrap shrink-0 disabled:opacity-40"
-            >
-              {q.label}
-            </button>
-          ))}
-        </div>
-
-        <select
-          aria-label="Select Vela Model"
-          value={selectedEngineModel}
-          onChange={(e) =>
-            setSelectedEngineModel(e.target.value as typeof selectedEngineModel)
-          }
-          className="h-7 rounded-[7px] bg-[#0A0A0A] border border-white/[0.14] px-2 font-mono text-[10.5px] text-white outline-none shrink-0"
-        >
-          {STUDIO_MODELS.map((m) => {
-            const unlocked = canUseModel(currentPlan, m.id);
-            return (
-              <option key={m.id} value={m.id} className="bg-[#0A0A0A] text-white">
-                {m.label}
-                {!unlocked ? ` (${m.tier.toUpperCase()})` : ''}
-              </option>
-            );
-          })}
-        </select>
+      {/* Quick Command Chips (full width wrapping, zero overlap) */}
+      <div className="flex flex-wrap items-center gap-1.5 w-full">
+        {chips.map((q) => (
+          <button
+            key={q.label}
+            type="button"
+            disabled={isAiExecuting}
+            onClick={() => runCutBridge(q.prompt)}
+            className="vercel-btn-secondary rounded-full px-2.5 h-7 text-[11px] text-[#A1A1A1] hover:text-white whitespace-nowrap shrink-0 disabled:opacity-40"
+          >
+            {q.label}
+          </button>
+        ))}
       </div>
 
       {/* Main Vercel Studio Console Input Card */}
@@ -163,6 +142,31 @@ export const ChatComposer: React.FC = () => {
             : 'border-white/[0.14] focus-within:border-white/[0.34]'
         }`}
       >
+        {/* Dedicated Engine Model Bar */}
+        <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#666666] whitespace-nowrap">
+            {lang === 'de' ? 'ENGINE-MODELL' : 'ENGINE MODEL'}
+          </span>
+          <select
+            aria-label="Select Vela Model"
+            value={selectedEngineModel}
+            onChange={(e) =>
+              setSelectedEngineModel(e.target.value as typeof selectedEngineModel)
+            }
+            className="h-7 rounded-[7px] bg-[#111111] border border-white/[0.14] px-2 font-mono text-[10.5px] text-white outline-none shrink-0"
+          >
+            {STUDIO_MODELS.map((m) => {
+              const unlocked = canUseModel(currentPlan, m.id);
+              return (
+                <option key={m.id} value={m.id} className="bg-[#0A0A0A] text-white">
+                  {m.label}
+                  {!unlocked ? ` (${m.tier.toUpperCase()})` : ''}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
         <input
           ref={fileInputRef}
           type="file"

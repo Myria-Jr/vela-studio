@@ -38,14 +38,14 @@ export const LandingView: React.FC = () => {
   return (
     <div className="bg-black text-[#EDEDED] w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
       {/* Top Bar — Vercel Architecture with New Split-Triangle Vela Logo in the Corner */}
-      <header className="sticky top-0 z-30 w-full h-16 px-4 sm:px-8 backdrop-blur-md bg-black/85 border-b border-white/[0.08] shrink-0">
-        <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-6 min-w-0">
-            <div className="flex items-center gap-2.5 min-w-0">
+      <header className="sticky top-0 z-30 w-full h-16 px-3 sm:px-8 backdrop-blur-md bg-black/85 border-b border-white/[0.08] shrink-0">
+        <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-6 shrink-0">
+            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
               <div className="w-8 h-8 rounded-[7px] bg-black border border-white/[0.14] flex items-center justify-center shrink-0 overflow-hidden">
                 <VelaBrandLogo className="w-5 h-5" />
               </div>
-              <span className="text-[15.5px] font-semibold tracking-[-0.025em] text-white truncate">
+              <span className="text-[15.5px] font-semibold tracking-[-0.025em] text-white whitespace-nowrap shrink-0">
                 Vela
               </span>
             </div>
@@ -63,13 +63,13 @@ export const LandingView: React.FC = () => {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LanguageToggle />
 
             {currentUser && !currentUser.isGuest && currentUser.emailVerified ? (
               <button
                 onClick={() => setRoute('hub')}
-                className="vercel-btn-secondary rounded-full px-3.5 h-8 text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
+                className="vercel-btn-secondary rounded-full px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
               >
                 <UserCheck className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
                 <span className="hidden sm:inline">{t('navLibrary')}</span>
@@ -77,16 +77,17 @@ export const LandingView: React.FC = () => {
             ) : (
               <button
                 onClick={() => openAuth('signin')}
-                className="vercel-btn-secondary rounded-full px-3.5 h-8 text-[12.5px] font-medium whitespace-nowrap"
+                className="vercel-btn-secondary rounded-full px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-medium whitespace-nowrap"
               >
                 {t('navLogin')}
               </button>
             )}
             <button
               onClick={tryDemoInstantly}
-              className="studio-btn-primary rounded-full px-4 h-8 text-[12.5px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
+              className="studio-btn-primary rounded-full px-3 sm:px-4 h-8 text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
             >
-              <span>{t('navOpenStudio')}</span>
+              <span className="sm:hidden">Studio</span>
+              <span className="hidden sm:inline">{t('navOpenStudio')}</span>
               <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>

@@ -1,9 +1,11 @@
 import React from 'react';
 import { Download, FolderOpen, Sliders } from 'lucide-react';
+import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { ApertureIcon, FrameMatchIcon } from '../ui/StudioIcons';
 
 export const MobileBottomNav: React.FC = () => {
+  const { lang } = useI18n();
   const activeMobileSheet = useEditorStore((s) => s.activeMobileSheet);
   const setActiveMobileSheet = useEditorStore((s) => s.setActiveMobileSheet);
   const setAiSubMode = useEditorStore((s) => s.setAiSubMode);
@@ -14,7 +16,7 @@ export const MobileBottomNav: React.FC = () => {
   const items = [
     {
       id: 'ai',
-      label: 'Director',
+      label: 'Console',
       icon: ApertureIcon,
       active: activeMobileSheet === 'ai',
       onPress: () => {
@@ -34,7 +36,7 @@ export const MobileBottomNav: React.FC = () => {
     },
     {
       id: 'media',
-      label: 'Media',
+      label: lang === 'de' ? 'Medien' : 'Media',
       icon: FolderOpen,
       active: activeMobileSheet === 'media',
       onPress: () => setActiveMobileSheet(activeMobileSheet === 'media' ? 'none' : 'media'),
