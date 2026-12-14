@@ -17,9 +17,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { formatShortSec } from '../../utils/timecode';
-import { ApertureIcon, FrameMatchIcon } from '../ui/StudioIcons';
+import { FrameMatchIcon, VelaLogo } from '../ui/StudioIcons';
 import { AttachmentChip } from './AttachmentChip';
 import { ChatComposer } from './ChatComposer';
 import { CutPlanCard } from './CutPlanCard';
@@ -61,6 +62,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   variant,
   onClose,
 }) => {
+  const { t } = useI18n();
   const aiSubMode = useEditorStore((s) => s.aiSubMode);
   const setAiSubMode = useEditorStore((s) => s.setAiSubMode);
   const aiMessages = useEditorStore((s) => s.aiMessages);
@@ -169,12 +171,12 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
       {/* Header */}
       <div className="px-3.5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-[#050505]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-[8px] bg-white/[0.06] border border-white/[0.12] flex items-center justify-center shrink-0">
-            <ApertureIcon className="w-4 h-4 text-[#EDEDED]" />
+          <div className="w-8 h-8 rounded-[8px] bg-black border border-white/[0.14] flex items-center justify-center shrink-0">
+            <VelaLogo className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <div className="text-[13.5px] font-semibold text-[#EDEDED] tracking-tight truncate">
-              Schnitt-Bridge · Director
+              {t('consoleTitle')}
             </div>
             <button
               type="button"
@@ -183,13 +185,13 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  geminiConfig.connected ? 'bg-emerald-400' : 'bg-white/50'
+                  geminiConfig.connected ? 'bg-emerald-400' : 'bg-white/60'
                 }`}
               />
               <span className="truncate">
                 {geminiConfig.connected
-                  ? `${geminiConfig.model} · FFmpeg`
-                  : 'Local Engine · Gemini Key verbinden'}
+                  ? 'Engine Online · FFmpeg Ready'
+                  : 'Vela Core v2 · Key in Settings'}
               </span>
             </button>
           </div>
@@ -197,7 +199,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
 
         <button
           onClick={onClose}
-          aria-label="Close Studio Director"
+          aria-label="Close Studio Console"
           className="w-9 h-9 rounded-[8px] vercel-btn-secondary flex items-center justify-center text-[#A1A1A1] hover:text-white transition shrink-0"
         >
           <X className="w-4 h-4" />
@@ -215,8 +217,8 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 : 'text-[#888888] hover:text-white'
             }`}
           >
-            <ApertureIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>Schnitt-Chat</span>
+            <VelaLogo className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('tabCommand')}</span>
           </button>
           <button
             onClick={() => setAiSubMode('style-dna')}
@@ -227,7 +229,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
             }`}
           >
             <FrameMatchIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>Match My Cut</span>
+            <span>{t('tabMatch')}</span>
           </button>
         </div>
       </div>
@@ -277,7 +279,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-1 font-mono text-[10px] text-[#888888]">
-                      <span>{msg.role === 'user' ? 'DU' : 'VELA BRIDGE'}</span>
+                      <span>{msg.role === 'user' ? 'COMMAND' : 'VELA ENGINE'}</span>
                       <span className="tabular-timecode">{msg.timestamp}</span>
                     </div>
 

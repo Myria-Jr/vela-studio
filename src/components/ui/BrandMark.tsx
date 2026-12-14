@@ -1,19 +1,30 @@
 import React, { useEffect, useState } from 'react';
 import { VelaLogo } from './StudioIcons';
 
-const CUSTOM_LOGO_KEY = 'vela_custom_brand_logo_v1';
-const CUSTOM_BANNER_KEY = 'vela_custom_brand_banner_v1';
+const CUSTOM_LOGO_KEY = 'vela_custom_brand_logo_v2';
+const CUSTOM_BANNER_KEY = 'vela_custom_brand_banner_v2';
 const BRAND_EVENT = 'vela:brand-updated';
 
-export function getCustomBrandAssets(): { logoUrl: string | null; bannerUrl: string | null } {
-  if (typeof window === 'undefined') return { logoUrl: null, bannerUrl: null };
+export const DEFAULT_LOGO_IMAGE_URL = './vela-logo.webp';
+export const DEFAULT_BANNER_URL = './vela-banner.webp';
+
+export function getCustomBrandAssets(): {
+  logoUrl: string | null;
+  bannerUrl: string;
+  hasCustomBanner: boolean;
+} {
+  if (typeof window === 'undefined') {
+    return { logoUrl: null, bannerUrl: DEFAULT_BANNER_URL, hasCustomBanner: false };
+  }
   try {
+    const customBanner = localStorage.getItem(CUSTOM_BANNER_KEY);
     return {
       logoUrl: localStorage.getItem(CUSTOM_LOGO_KEY),
-      bannerUrl: localStorage.getItem(CUSTOM_BANNER_KEY),
+      bannerUrl: customBanner || DEFAULT_BANNER_URL,
+      hasCustomBanner: Boolean(customBanner),
     };
   } catch {
-    return { logoUrl: null, bannerUrl: null };
+    return { logoUrl: null, bannerUrl: DEFAULT_BANNER_URL, hasCustomBanner: false };
   }
 }
 
@@ -61,7 +72,7 @@ export const VelaBrandLogo: React.FC<VelaBrandLogoProps> = ({
   return <VelaLogo className={className} />;
 };
 
-/** Architectural `+` crosshair marker used at grid intersections on vercel.com/home. */
+/** Architectural `+` crosshair marker used at grid intersections on vercel.com. */
 export const GridCrosshair: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg
     viewBox="0 0 15 15"

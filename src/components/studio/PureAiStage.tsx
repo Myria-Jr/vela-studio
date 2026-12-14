@@ -649,17 +649,17 @@ export const PureAiStage: React.FC = () => {
             )}
           </div>
 
-          {/* Primary Studio Director Pill */}
+          {/* Primary Studio Console Pill */}
           <motion.button
             whileHover={{ scale: 1.02 }}
             whileTap={{ scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 420, damping: 28 }}
             onClick={handleOpenStudioDirector}
-            title="Open Creator Styles, Direct Your Edit & Match My Cut"
-            className="studio-btn-primary glass-sheen rounded-full px-5 min-h-[44px] text-[13px] font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
+            title="Open Studio Console, Creator Presets & Match My Cut"
+            className="studio-btn-primary rounded-full px-5 min-h-[44px] text-[13px] font-semibold flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <ApertureIcon className="w-4 h-4 shrink-0" />
-            <span>Studio Director</span>
+            <span>Studio Console</span>
           </motion.button>
         </div>
       </div>

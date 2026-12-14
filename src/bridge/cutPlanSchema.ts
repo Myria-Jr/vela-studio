@@ -121,6 +121,14 @@ export const CUT_PLAN_JSON_SCHEMA = {
         required: ['start', 'end', 'scale'],
       },
     },
+    coldOpenHook: {
+      type: 'object',
+      properties: {
+        start: { type: 'number' },
+        end: { type: 'number' },
+      },
+      required: ['start', 'end'],
+    },
   },
   required: ['title', 'summary', 'transcript', 'keepSegments', 'overlays', 'captions', 'audio'],
 } as const;
@@ -319,6 +327,27 @@ export function validateCutPlan(raw: unknown, ctx: CutPlanContext): CutPlan {
     .filter((z) => Number.isFinite(z.start) && Number.isFinite(z.end) && z.end - z.start >= 0.3)
     .slice(0, 40);
 
+  let coldOpenHook: { start: number; end: number } | undefined;
+  if (r.coldOpenHook && typeof r.coldOpenHook === 'object') {
+    const h = r.coldOpenHook as Record<string, unknown>;
+    const hs = clamp(parseTimeValue(h.start), 0, D);
+    const he = clamp(parseTimeValue(h.end), 0, D);
+    if (Number.isFinite(hs) && Number.isFinite(he) && he - hs >= 0.8 && he - hs <= 4.5) {
+      coldOpenHook = { start: hs, end: he };
+    }
+  }
+
+  let autoColorGrade: { exposure: number; contrast: number; shadows: number; saturation: number } | undefined;
+  if (r.autoColorGrade && typeof r.autoColorGrade === 'object') {
+    const cg = r.autoColorGrade as Record<string, unknown>;
+    autoColorGrade = {
+      exposure: clamp(num(cg.exposure, 0), -40, 40),
+      contrast: clamp(num(cg.contrast, 10), -20, 40),
+      shadows: clamp(num(cg.shadows, 6), -20, 40),
+      saturation: clamp(num(cg.saturation, 6), -40, 40),
+    };
+  }
+
   return {
     title: String(r.title ?? '').trim().slice(0, 80) || 'Schnittplan',
     summary: String(r.summary ?? '').trim().slice(0, 600) || 'Schnittplan erstellt.',
@@ -331,6 +360,8 @@ export function validateCutPlan(raw: unknown, ctx: CutPlanContext): CutPlan {
     },
     audio,
     zooms,
+    coldOpenHook,
+    autoColorGrade,
   };
 }
 

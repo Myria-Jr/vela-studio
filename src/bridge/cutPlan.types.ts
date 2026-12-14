@@ -85,6 +85,8 @@ export interface CutPlan {
   };
   audio: CutPlanAudio;
   zooms: CutPlanZoom[];
+  coldOpenHook?: { start: number; end: number };
+  autoColorGrade?: { exposure: number; contrast: number; shadows: number; saturation: number };
 }
 
 /** Asset reference handed to Gemini, e.g. { ref: 'image_1', assetId, role } */

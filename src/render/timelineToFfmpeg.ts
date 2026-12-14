@@ -10,7 +10,7 @@ import { buildAssSubtitles } from './assSubtitles.ts';
 
 export interface FfmpegCompileOptions {
   aspectRatio: AspectRatio;
-  resolution: '720p' | '1080p';
+  resolution: '720p' | '1080p' | '4k';
   fps: 24 | 30 | 60;
   voiceClarity: boolean;
   autoDucking: boolean;
@@ -43,10 +43,10 @@ export interface CompiledFfmpegJob {
 
 export function resolveDimensions(
   aspectRatio: AspectRatio,
-  resolution: '720p' | '1080p'
+  resolution: '720p' | '1080p' | '4k'
 ): { width: number; height: number } {
-  const base = resolution === '1080p' ? 1080 : 720;
-  const long = resolution === '1080p' ? 1920 : 1280;
+  const base = resolution === '4k' ? 2160 : resolution === '1080p' ? 1080 : 720;
+  const long = resolution === '4k' ? 3840 : resolution === '1080p' ? 1920 : 1280;
   if (aspectRatio === '9:16') return { width: base, height: long };
   if (aspectRatio === '1:1') return { width: base, height: base };
   if (aspectRatio === '4:5') {

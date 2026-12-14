@@ -16,13 +16,18 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { formatShortSec } from '../../utils/timecode';
 import { useCustomBrandAssets, VelaBrandLogo } from '../ui/BrandMark';
+import { LanguageToggle } from '../ui/LanguageToggle';
 import { FilmstripIcon, FrameMatchIcon } from '../ui/StudioIcons';
 
 export const ProjectHubView: React.FC = () => {
+  const { t } = useI18n();
   const currentUser = useEditorStore((s) => s.currentUser);
+  const currentPlan = useEditorStore((s) => s.currentPlan);
+  const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
   const savedProjects = useEditorStore((s) => s.savedProjects);
   const styleVault = useEditorStore((s) => s.styleVault);
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
@@ -114,6 +119,14 @@ export const ProjectHubView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageToggle />
+
+            <button
+              onClick={() => setPricingModalOpen(true)}
+              className="vercel-btn-secondary rounded-[8px] px-2.5 h-9 font-mono text-[10.5px] uppercase tracking-wider text-white whitespace-nowrap shrink-0"
+            >
+              {currentPlan}
+            </button>
             {currentUser && (
               <div
                 title={currentUser.email}

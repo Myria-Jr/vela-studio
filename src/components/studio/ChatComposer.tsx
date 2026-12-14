@@ -1,33 +1,58 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUp, Loader2, Paperclip } from 'lucide-react';
+import { ArrowUp, Loader2, Lock, Paperclip } from 'lucide-react';
+import { STUDIO_MODELS, canUseModel } from '../../billing/plans';
+import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { AttachmentChip } from './AttachmentChip';
 
-const BRIDGE_QUICK_PROMPTS = [
-  {
-    label: 'Pausen + Untertitel',
-    prompt:
-      'Schneide alle Sprechpausen sauber mit Polster raus und erstelle wortgenaue TikTok-Untertitel zum Gesagten.',
-  },
-  {
-    label: 'Bilder passend einblenden',
-    prompt:
-      'Analysiere meine hochgeladenen Bilder und blende sie mit Animation genau an den thematisch passenden Stellen im Gesagten ein.',
-  },
-  {
-    label: 'Musik + Auto-Ducking',
-    prompt:
-      'Hebe meine Stimme klar hervor, lege die Musik auf -16 dB darunter und senke sie automatisch ab, sobald ich spreche.',
-  },
-];
+const QUICK_DIRECTIONS = {
+  de: [
+    {
+      label: 'Pausen + Untertitel',
+      prompt:
+        'Schneide alle Sprechpausen sauber mit Polster raus und erstelle wortgenaue TikTok-Untertitel zum Gesagten.',
+    },
+    {
+      label: 'Bilder einblenden',
+      prompt:
+        'Analysiere meine hochgeladenen Bilder und blende sie mit Animation genau an den thematisch passenden Stellen im Gesagten ein.',
+    },
+    {
+      label: 'Musik + Ducking',
+      prompt:
+        'Hebe meine Stimme klar hervor, lege die Musik auf -16 dB darunter und senke sie automatisch ab, sobald ich spreche.',
+    },
+  ],
+  en: [
+    {
+      label: 'Trims + Subtitles',
+      prompt:
+        'Remove all silent pauses cleanly with breath padding and generate word-synced subtitles.',
+    },
+    {
+      label: 'Animate Images',
+      prompt:
+        'Place uploaded images at matching spoken moments with smooth pop or slide animation.',
+    },
+    {
+      label: 'Music + Ducking',
+      prompt:
+        'Boost voice clarity, mix background music at -16 dB, and duck automatically beneath dialogue.',
+    },
+  ],
+};
 
 export const ChatComposer: React.FC = () => {
+  const { lang, t } = useI18n();
   const chatAttachments = useEditorStore((s) => s.chatAttachments);
   const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const removeChatAttachment = useEditorStore((s) => s.removeChatAttachment);
   const cycleChatAttachmentRole = useEditorStore((s) => s.cycleChatAttachmentRole);
   const runCutBridge = useEditorStore((s) => s.runCutBridge);
   const isAiExecuting = useEditorStore((s) => s.isAiExecuting);
+  const currentPlan = useEditorStore((s) => s.currentPlan);
+  const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
+  const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
 
   const [text, setText] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -75,7 +100,9 @@ export const ChatComposer: React.FC = () => {
     await runCutBridge(promptToRun);
   };
 
-  const canSend = !isAiExecuting && !isImporting && (text.trim().length > 0 || chatAttachments.length > 0);
+  const canSend =
+    !isAiExecuting && !isImporting && (text.trim().length > 0 || chatAttachments.length > 0);
+  const chips = QUICK_DIRECTIONS[lang];
 
   return (
     <div
@@ -91,25 +118,46 @@ export const ChatComposer: React.FC = () => {
       onDrop={handleDrop}
       className="p-3 border-t border-white/[0.08] bg-[#050505] shrink-0 space-y-2"
     >
-      {/* Quick Schnitt-Bridge Chips */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-        {BRIDGE_QUICK_PROMPTS.map((q) => (
-          <button
-            key={q.label}
-            type="button"
-            disabled={isAiExecuting}
-            onClick={() => runCutBridge(q.prompt)}
-            className="vercel-btn-secondary rounded-full px-2.5 h-7 text-[11px] text-[#A1A1A1] hover:text-white whitespace-nowrap shrink-0 disabled:opacity-40"
-          >
-            {q.label}
-          </button>
-        ))}
+      {/* Quick Command Chips + Model Selector */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0">
+          {chips.map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              disabled={isAiExecuting}
+              onClick={() => runCutBridge(q.prompt)}
+              className="vercel-btn-secondary rounded-full px-2.5 h-7 text-[11px] text-[#A1A1A1] hover:text-white whitespace-nowrap shrink-0 disabled:opacity-40"
+            >
+              {q.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          aria-label="Select Vela Model"
+          value={selectedEngineModel}
+          onChange={(e) =>
+            setSelectedEngineModel(e.target.value as typeof selectedEngineModel)
+          }
+          className="h-7 rounded-[7px] bg-[#0A0A0A] border border-white/[0.14] px-2 font-mono text-[10.5px] text-white outline-none shrink-0"
+        >
+          {STUDIO_MODELS.map((m) => {
+            const unlocked = canUseModel(currentPlan, m.id);
+            return (
+              <option key={m.id} value={m.id} className="bg-[#0A0A0A] text-white">
+                {m.label}
+                {!unlocked ? ` (${m.tier.toUpperCase()})` : ''}
+              </option>
+            );
+          })}
+        </select>
       </div>
 
-      {/* Main Geist Composer Card */}
+      {/* Main Vercel Studio Console Input Card */}
       <form
         onSubmit={handleSubmit}
-        className={`rounded-[12px] bg-[#0A0A0A] border transition-colors p-2 space-y-2 ${
+        className={`rounded-[10px] bg-[#0A0A0A] border transition-colors p-2 space-y-2 ${
           isDragging
             ? 'border-white bg-white/[0.04]'
             : 'border-white/[0.14] focus-within:border-white/[0.34]'
@@ -124,7 +172,6 @@ export const ChatComposer: React.FC = () => {
           onChange={(e) => handleFiles(e.target.files)}
         />
 
-        {/* Attached Videos, Images & Music */}
         {(chatAttachments.length > 0 || isImporting) && (
           <div className="flex flex-wrap items-center gap-1.5 pb-1 border-b border-white/[0.07]">
             {chatAttachments.map((item) => (
@@ -138,7 +185,7 @@ export const ChatComposer: React.FC = () => {
             {isImporting && (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-white/[0.05] text-[11px] text-[#A1A1A1]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Lade Medien…</span>
+                <span>{lang === 'de' ? 'Lade Medien…' : 'Importing…'}</span>
               </span>
             )}
           </div>
@@ -155,7 +202,11 @@ export const ChatComposer: React.FC = () => {
               handleSubmit();
             }
           }}
-          placeholder="Video, Bilder & Musik anhängen oder Schnitt beschreiben (z. B. „Pausen raus, Bilder passend animiert einblenden, Untertitel & Musik-Ducking“)…"
+          placeholder={
+            lang === 'de'
+              ? 'Video, Bilder & Musik anhängen oder Schnitt-Anweisung eingeben…'
+              : 'Attach video, images & music or describe the exact cut…'
+          }
           className="w-full bg-transparent text-[12.5px] text-[#EDEDED] placeholder-[#666666] resize-none outline-none leading-relaxed px-1"
         />
 
@@ -163,25 +214,27 @@ export const ChatComposer: React.FC = () => {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            title="Videos, Bilder (PNG/JPG/WebP) und Musik anhängen"
+            title={t('attachMedia')}
             className="vercel-btn-secondary rounded-[8px] px-2.5 min-h-[36px] text-[11.5px] font-medium text-[#EDEDED] inline-flex items-center gap-1.5 whitespace-nowrap"
           >
             <Paperclip className="w-3.5 h-3.5 shrink-0" />
-            <span>Video / Bild / Musik</span>
+            <span>{t('attachMedia')}</span>
           </button>
 
           <button
             type="submit"
             disabled={!canSend}
-            aria-label="Schnittplan erstellen"
+            aria-label={t('compilePlan')}
             className="studio-btn-primary rounded-[8px] px-3 min-h-[36px] text-[12px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-30 disabled:pointer-events-none whitespace-nowrap"
           >
             {isAiExecuting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : !canUseModel(currentPlan, selectedEngineModel) ? (
+              <Lock className="w-3.5 h-3.5" />
             ) : (
               <ArrowUp className="w-3.5 h-3.5" />
             )}
-            <span>Schnittplan</span>
+            <span>{t('compilePlan')}</span>
           </button>
         </div>
       </form>

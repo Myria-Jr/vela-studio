@@ -8,11 +8,11 @@ import { setCustomBrandAsset, useCustomBrandAssets } from './ui/BrandMark';
 import { ApertureIcon } from './ui/StudioIcons';
 
 const GEMINI_MODELS: Array<{ id: GeminiModelId; label: string; badge: string }> = [
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', badge: 'Free Tier · Empfohlen' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', badge: 'Free Tier · Ultra-Fast' },
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', badge: 'Fast Multimodal' },
-  { id: 'gemini-4-argon', label: 'Gemini 4 Argon', badge: 'Deep Cut Reasoning' },
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', badge: 'Frontier Multimodal' },
+  { id: 'gemini-3.5-flash-lite', label: 'Vela Fast (Flash-Lite)', badge: 'Free Tier · Ultra-Fast' },
+  { id: 'gemini-4-hydrogen', label: 'Vela Standard (Hydrogen)', badge: 'Free Tier · Empfohlen' },
+  { id: 'gemini-4-neon', label: 'Vela Pro (Neon)', badge: 'Pro · Schnelle Regie' },
+  { id: 'gemini-4-argon', label: 'Vela Reasoning (Argon)', badge: 'Pro · Tiefe Struktur' },
+  { id: 'gemini-4-carbon', label: 'Vela Ultra (Carbon 1M)', badge: 'Studio · Flaggschiff' },
 ];
 
 export const ApiSettingsModal: React.FC = () => {
@@ -92,10 +92,10 @@ export const ApiSettingsModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <h2 className="text-[14px] font-semibold text-[#EDEDED] truncate">
-                Gemini Schnitt-Bridge &amp; Branding
+                Engine, Modelle &amp; Branding
               </h2>
               <p className="font-mono text-[10.5px] text-[#888888] truncate">
-                100 % Google Gemini + FFmpeg · Keine kostenpflichtigen Zusatzmodelle
+                Vela Core v2 + Cloud Schnitt-Engine · FFmpeg 4K
               </p>
             </div>
           </div>

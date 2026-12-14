@@ -81,7 +81,17 @@ export function cutPlanToTracks({ plan, prevTracks, assets, mainAssetId, refs }:
   const refMap = new Map(refs.map((r) => [r.ref, r]));
 
   const prevMain = prevTracks.find((t) => t.type === 'video-main')?.clips[0];
-  const grade = prevMain && prevMain.assetId === mainAssetId ? { ...prevMain.colorGrade } : { ...DEFAULT_COLOR_GRADE };
+  const baseGrade =
+    prevMain && prevMain.assetId === mainAssetId ? { ...prevMain.colorGrade } : { ...DEFAULT_COLOR_GRADE };
+  const grade = plan.autoColorGrade
+    ? {
+        ...baseGrade,
+        exposure: Math.round((baseGrade.exposure + plan.autoColorGrade.exposure) / 2),
+        contrast: Math.max(baseGrade.contrast, plan.autoColorGrade.contrast),
+        shadows: Math.max(baseGrade.shadows, plan.autoColorGrade.shadows),
+        saturation: Math.max(baseGrade.saturation, plan.autoColorGrade.saturation),
+      }
+    : baseGrade;
   const reframeTransform = prevMain && prevMain.assetId === mainAssetId ? { ...prevMain.transform } : undefined;
 
   const voiceVolume = Math.min(1.6, 0.9 * dbToLinear(plan.audio.voiceGainDb));

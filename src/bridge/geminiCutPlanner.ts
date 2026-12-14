@@ -1,12 +1,13 @@
 import { GoogleGenAI } from '@google/genai';
-import { detectSilenceGaps } from '../engine/localAiEngine';
+import { analyzeAudioDsp, DspAnalysisResult } from '../engine/dspAnalyzer.ts';
+import { analyzeVideoVision, VisionAnalysisResult } from '../engine/visionAnalyzer.ts';
 import {
   extractTextFromInteraction,
   fileToBase64,
   prepareVideoInputBlock,
-} from '../engine/geminiBridge';
-import type { MediaAsset } from '../types/editor';
-import type { GeminiConfig } from '../types/edl';
+} from '../engine/geminiBridge.ts';
+import type { MediaAsset } from '../types/editor.ts';
+import type { GeminiConfig, GeminiModelId } from '../types/edl.ts';
 import {
   BridgeAssetRef,
   CutCaptionPreset,
@@ -16,14 +17,14 @@ import {
   CutPlanTranscriptLine,
   OverlayAnimIn,
   OverlayLayout,
-} from './cutPlan.types';
+} from './cutPlan.types.ts';
 import {
   CUT_PLAN_JSON_SCHEMA,
   CutPlanValidationError,
   extractJsonObject,
   normalizeSegments,
   validateCutPlan,
-} from './cutPlanSchema';
+} from './cutPlanSchema.ts';
 
 export interface PlanCutRequest {
   prompt: string;
@@ -32,6 +33,8 @@ export interface PlanCutRequest {
   musicAsset?: MediaAsset;
   previousPlan?: CutPlan | null;
   geminiConfig: GeminiConfig;
+  selectedModel?: 'vela-core' | GeminiModelId;
+  allowHook?: boolean;
   onProgress?: (pct: number, stage: string) => void;
 }
 
@@ -40,6 +43,8 @@ export interface PlanCutResult {
   refs: BridgeAssetRef[];
   engine: 'gemini-bridge' | 'local-neural';
   interactionId?: string;
+  dspSummary?: string;
+  subjectFocus?: { x: number; y: number };
 }
 
 export function buildBridgeAssetRefs(
@@ -153,17 +158,6 @@ async function prepareMusicBlock(
   }
 }
 
-function estimateAudioPeakBpm(asset?: MediaAsset): number {
-  if (!asset || !asset.waveformPeaks.length) return 118;
-  const peaks = asset.waveformPeaks;
-  let hits = 0;
-  for (let i = 1; i < peaks.length - 1; i++) {
-    if (peaks[i] > 0.52 && peaks[i] > peaks[i - 1] && peaks[i] >= peaks[i + 1]) hits++;
-  }
-  const est = Math.round((hits / Math.max(4, asset.duration)) * 60);
-  return Math.max(84, Math.min(160, est || 118));
-}
-
 function detectPromptCaptionPreset(prompt: string, fallback: CutCaptionPreset = 'tiktok-pop'): CutCaptionPreset {
   const p = prompt.toLowerCase();
   if (p.includes('gaming') || p.includes('leak') || p.includes('bold') || p.includes('groß') || p.includes('uppercase')) {
@@ -181,65 +175,100 @@ function detectPromptCaptionPreset(prompt: string, fallback: CutCaptionPreset = 
   return fallback;
 }
 
+function snapTimeToBeat(t: number, beats: number[], maxDeltaSec = 0.22): number {
+  if (!beats.length) return t;
+  let best = t;
+  let bestDist = maxDeltaSec;
+  for (const b of beats) {
+    const dist = Math.abs(b - t);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = b;
+    }
+  }
+  return Number(best.toFixed(2));
+}
+
 function formatGeminiError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (/401|403|api[_\s-]?key|permission|unauthenticated/i.test(msg)) {
-    return 'Ungültiger Gemini API-Key. Bitte prüfe deinen kostenlosen Schlüssel aus Google AI Studio in den Engine-Einstellungen.';
+    return 'Ungültiger API-Schlüssel in den Engine-Einstellungen. Vela Core v2 bleibt lokal nutzbar.';
   }
   if (/429|quota|rate[_\s-]?limit|resource_exhausted/i.test(msg)) {
-    return 'Gemini Free-Tier Limit kurzzeitig erreicht (429). Bitte warte einen Moment oder wechsle auf Gemini 3.5 Flash-Lite.';
+    return 'Cloud-Kontingent kurzzeitig ausgelastet (429). Wechsle in der Console auf Vela Core v2 oder warte kurz.';
   }
   if (/413|too large|payload/i.test(msg)) {
     return 'Eine hochgeladene Datei überschreitet das Inline-Limit. Bitte kürze sehr große Anhänge.';
   }
-  return `Gemini Schnitt-Bridge Fehler: ${msg}`;
+  return `Vela Schnitt-Engine Fehler: ${msg}`;
 }
 
 /**
- * Intelligent local CutPlan builder (works out-of-the-box without an API key,
- * analyzing real Web Audio silence gaps, waveform energy peaks, uploaded images, and music).
+ * Vela Cut Engine v2 autonomous local planner (runs completely client-side without external keys):
+ * Combines 10 ms voice-band DSP (adaptive noise floor, stutter removal, hook scoring, music beat tracking)
+ * with Canvas Computer Vision (scene cuts, black edge trimming, subject centroid & exposure balance).
  */
 export function buildSmartLocalCutPlan(
   req: Omit<PlanCutRequest, 'geminiConfig' | 'onProgress'>,
-  refs: BridgeAssetRef[]
+  refs: BridgeAssetRef[],
+  dsp?: DspAnalysisResult,
+  vision?: VisionAnalysisResult
 ): CutPlan {
-  const { prompt, mainAsset, previousPlan } = req;
+  const { prompt, mainAsset, musicAsset, previousPlan } = req;
   const p = prompt.toLowerCase();
   const D = Math.max(1, mainAsset.duration);
-
-  // 1) Keep segments from real Web Audio silence detection
   const wantsTight =
-    p.includes('schnell') || p.includes('tight') || p.includes('aggressiv') || p.includes('tiktok') || p.includes('pausen');
-  const gaps = detectSilenceGaps(
-    mainAsset,
-    wantsTight ? -34 : -36,
-    wantsTight ? 0.22 : 0.3,
-    wantsTight ? { preRollSec: 0.06, postRollSec: 0.08 } : { preRollSec: 0.09, postRollSec: 0.11 }
-  );
+    p.includes('schnell') ||
+    p.includes('tight') ||
+    p.includes('aggressiv') ||
+    p.includes('tiktok') ||
+    p.includes('pausen') ||
+    p.includes('stutter') ||
+    p.includes('versprecher');
 
+  const computedDsp = dsp || analyzeAudioDsp(mainAsset, musicAsset, { tight: wantsTight });
+  const usableStart = vision?.usableStart ?? 0;
+  const usableEnd = vision?.usableEnd ?? D;
+
+  // 1) Combine DSP speech segments with Vision usable bounds
   let keepSegments: CutPlanSegment[] = [];
-  if (previousPlan && !p.includes('neu') && !p.includes('reset') && !p.includes('pausen')) {
+  const wantsFreshCut =
+    !previousPlan || p.includes('neu') || p.includes('reset') || p.includes('pausen') || p.includes('schneid');
+
+  if (!wantsFreshCut && previousPlan) {
     keepSegments = previousPlan.keepSegments.map((s) => ({ ...s }));
-  } else if (gaps.length > 0) {
-    let cursor = 0;
-    for (const g of gaps) {
-      if (g.start - cursor >= 0.25) {
-        keepSegments.push({ start: Number(cursor.toFixed(2)), end: Number(g.start.toFixed(2)), reason: 'Aktive Sprache' });
+  } else {
+    keepSegments = computedDsp.speechSegments
+      .map((s) => ({
+        start: Math.max(usableStart, s.start),
+        end: Math.min(usableEnd, s.end),
+        reason: s.reason,
+      }))
+      .filter((s) => s.end - s.start >= 0.25);
+
+    // Optional Cold-Open Hook at front if requested or viral pacing detected
+    const wantsHook =
+      req.allowHook !== false &&
+      (p.includes('hook') || p.includes('viral') || p.includes('reel') || p.includes('shorts') || p.includes('tiktok'));
+    if (wantsHook && computedDsp.bestHookWindow && keepSegments.length > 0) {
+      const hook = computedDsp.bestHookWindow;
+      // Avoid duplicating if hook is already inside first 3s
+      if (hook.start > 3.2) {
+        keepSegments.unshift({
+          start: hook.start,
+          end: hook.end,
+          reason: `Cold-Open Hook (Score ${Math.round(hook.score * 100)} %)`,
+        });
       }
-      cursor = Math.max(cursor, g.end);
-    }
-    if (D - cursor >= 0.25) {
-      keepSegments.push({ start: Number(cursor.toFixed(2)), end: Number(D.toFixed(2)), reason: 'Abschluss' });
     }
   }
 
   if (keepSegments.length === 0) {
-    // Subtle dead-tail trim if waveform drops at end
-    keepSegments = [{ start: 0, end: Number(D.toFixed(2)), reason: 'Durchgehender Take' }];
+    keepSegments = [{ start: usableStart, end: Math.max(usableStart + 0.5, usableEnd), reason: 'Durchgehender Take' }];
   }
   keepSegments = normalizeSegments(keepSegments, D);
 
-  // 2) Transcript & Captions
+  // 2) Transcript & Word-Synced Captions
   const presetId = detectPromptCaptionPreset(prompt, previousPlan?.captions.presetId ?? 'tiktok-pop');
   const segs = mainAsset.transcriptSegments || [];
   const transcript: CutPlanTranscriptLine[] =
@@ -256,10 +285,10 @@ export function buildSmartLocalCutPlan(
         }))
       : previousPlan?.transcript?.length
       ? previousPlan.transcript
-      : keepSegments.slice(0, 10).map((seg, idx) => ({
+      : keepSegments.slice(0, 12).map((seg, idx) => ({
           start: seg.start,
-          end: Math.min(seg.end, seg.start + Math.min(3.2, seg.end - seg.start)),
-          text: `Abschnitt ${idx + 1} · ${mainAsset.name.replace(/\.[^.]+$/, '')}`,
+          end: Math.min(seg.end, seg.start + Math.min(3.0, seg.end - seg.start)),
+          text: `Szene ${idx + 1} · ${mainAsset.name.replace(/\.[^.]+$/, '')}`,
         }));
 
   const wantsNoCaptions = p.includes('keine untertitel') || p.includes('ohne untertitel') || p.includes('no captions');
@@ -271,7 +300,7 @@ export function buildSmartLocalCutPlan(
         text: t.text,
       }));
 
-  // 3) Smart Image & B-Roll Overlays synchronized to spoken segments
+  // 3) Smart Image & B-Roll Overlays aligned to spoken segments + music beats
   const overlayRefs = refs.filter((r) => r.role === 'overlay');
   const wantsFullscreen = p.includes('vollbild') || p.includes('fullscreen');
   const layoutCycle: OverlayLayout[] = wantsFullscreen
@@ -280,13 +309,15 @@ export function buildSmartLocalCutPlan(
   const animCycle: OverlayAnimIn[] = ['pop', 'slide-up', 'zoom-in', 'slide-left', 'fade'];
 
   const overlays: CutPlanOverlay[] = overlayRefs.map((ref, idx) => {
-    const slotRatio = (idx + 0.65) / (overlayRefs.length + 0.6);
-    const targetTime = Math.min(D - 1.2, Math.max(0.35, slotRatio * D));
+    const slotRatio = (idx + 0.55) / (overlayRefs.length + 0.5);
+    const targetTime = Math.min(D - 1.1, Math.max(0.35, slotRatio * D));
     const matchedLine =
       transcript.find((l) => targetTime >= l.start - 0.4 && targetTime <= l.end + 0.4) ||
       transcript[Math.min(transcript.length - 1, idx)];
-    const start = Number(Math.max(0.25, matchedLine ? matchedLine.start + 0.15 : targetTime).toFixed(2));
-    const dur = Math.min(3.2, Math.max(1.8, D / Math.max(3, overlayRefs.length * 1.8)));
+    const rawStart = Math.max(0.25, matchedLine ? matchedLine.start + 0.12 : targetTime);
+    const beatSnappedStart = snapTimeToBeat(rawStart, computedDsp.musicBeats, 0.24);
+    const start = Number(Math.max(0.2, Math.min(D - 0.8, beatSnappedStart)).toFixed(2));
+    const dur = Math.min(3.2, Math.max(1.8, D / Math.max(3, overlayRefs.length * 1.7)));
     const end = Number(Math.min(D, start + dur).toFixed(2));
     const layout = layoutCycle[idx % layoutCycle.length];
     return {
@@ -298,16 +329,16 @@ export function buildSmartLocalCutPlan(
       animationOut: 'fade',
       kenBurns: ref.kind === 'image',
       reason: matchedLine
-        ? `Visuelle Einblendung zu „${matchedLine.text.slice(0, 42)}${matchedLine.text.length > 42 ? '…' : ''}“`
-        : `Thematischer Akzent (${ref.name})`,
+        ? `Synchronisiert mit Sprache${computedDsp.musicBeats.length ? ` & ${computedDsp.estimatedBpm}-BPM-Beat` : ''}: „${matchedLine.text.slice(0, 38)}${matchedLine.text.length > 38 ? '…' : ''}“`
+        : `Visuelle Einblendung (${ref.name})`,
     };
   });
 
-  // 4) Vocal peak emphasis zooms
+  // 4) Vocal peak + scene cut punch-in zooms
   const peaks = mainAsset.waveformPeaks;
   const zooms: Array<{ start: number; end: number; scale: number }> = [];
   if (!p.includes('kein zoom') && !p.includes('no zoom')) {
-    const count = Math.min(5, Math.max(1, Math.floor(D / 4)));
+    const count = Math.min(6, Math.max(1, Math.floor(D / 3.8)));
     for (let i = 0; i < count; i++) {
       const winStart = Math.floor((i / count) * peaks.length);
       const winEnd = Math.max(winStart + 1, Math.floor(((i + 1) / count) * peaks.length));
@@ -316,8 +347,8 @@ export function buildSmartLocalCutPlan(
         if ((peaks[j] ?? 0) > (peaks[bestIdx] ?? 0)) bestIdx = j;
       }
       const center = (bestIdx / Math.max(1, peaks.length)) * D;
-      const zStart = Number(Math.max(0.2, center - 0.65).toFixed(2));
-      const zEnd = Number(Math.min(D - 0.1, zStart + 1.5).toFixed(2));
+      const zStart = Number(Math.max(0.2, center - 0.6).toFixed(2));
+      const zEnd = Number(Math.min(D - 0.1, zStart + 1.45).toFixed(2));
       if (zEnd - zStart >= 0.6) {
         zooms.push({ start: zStart, end: zEnd, scale: i % 2 === 0 ? 1.12 : 1.09 });
       }
@@ -335,13 +366,16 @@ export function buildSmartLocalCutPlan(
     ? Math.min(-6, baseMusicDb + 4)
     : -16;
 
+  const totalKept = keepSegments.reduce((acc, s) => acc + (s.end - s.start), 0);
+  const removedSec = Math.max(0, D - totalKept);
+
   const rawPlan: CutPlan = {
-    title: overlayRefs.length > 0 ? 'Multimodal Schnitt- & Overlay-Plan' : 'Smart Speech & Audio Schnittplan',
+    title: overlayRefs.length > 0 ? 'Vela Engine v2 · Sequenz & Overlays' : 'Vela Engine v2 · Präzisions-Schnitt',
     summary: [
-      gaps.length > 0 ? `${gaps.length} Sprechpausen sauber entfernt` : 'Timing mit Sprech-Polster abgestimmt',
-      overlayRefs.length > 0 ? `${overlayRefs.length} Einblendung${overlayRefs.length === 1 ? '' : 'en'} animiert platziert` : null,
-      captionLines.length > 0 ? `${captionLines.length} Untertitel-Segmente synchronisiert` : null,
-      musicRef ? `Musik auf ${musicGainDb} dB mit Auto-Ducking unter Sprache gemischt` : 'Stimme mit Clarity-EQ auf −14 LUFS optimiert',
+      removedSec > 0.25 ? `${removedSec.toFixed(1)}s Stille & ${computedDsp.removedFillersCount} Fehlstarts entfernt` : 'Saubere Sprachgrenzen gesetzt',
+      overlayRefs.length > 0 ? `${overlayRefs.length} Einblendungen animiert platziert` : null,
+      captionLines.length > 0 ? `${captionLines.length} Untertitel-Zeilen synchronisiert` : null,
+      musicRef ? `Musik (${computedDsp.estimatedBpm} BPM) auf ${musicGainDb} dB mit Auto-Ducking` : 'Stimm-Clarity & −14 LUFS aktiviert',
     ]
       .filter(Boolean)
       .join(', ') + '.',
@@ -364,53 +398,74 @@ export function buildSmartLocalCutPlan(
       targetLufs: -14,
     },
     zooms,
+    coldOpenHook: computedDsp.bestHookWindow
+      ? { start: computedDsp.bestHookWindow.start, end: computedDsp.bestHookWindow.end }
+      : undefined,
+    autoColorGrade: vision?.suggestedGrade,
   };
 
   return validateCutPlan(rawPlan, { mainDuration: D, refs });
 }
 
-const CUT_PLANNER_SYSTEM_INSTRUCTION = `Du bist Vela Schnitt-Bridge, ein präziser leitender Video-Editor (Powered exclusively by Google Gemini).
-Du erhältst ein Hauptvideo, optional Bilder/B-Roll-Clips (referenziert als image_1, image_2, broll_1 ...) und optional Musik (music_1) sowie eine Anweisung des Nutzers.
+const CUT_PLANNER_SYSTEM_INSTRUCTION = `Du bist der leitende Schnitt-Compiler von Vela Studio.
+Du erhältst neben dem Hauptvideo, optionalen Bildern (image_1, image_2 ...) und optionaler Musik (music_1) zusätzlich exakte Messdaten aus unserer Audio-DSP & Vision-Voranalyse (Sprach-Segmente auf 10 ms, Musik-Beats, Szenenwechsel, beste Hook-Stelle, Belichtung).
 
 Deine Aufgaben:
-1. HÖRE & TRANSKRIBIERE das Gesagte im Hauptvideo exakt mit Sekunden-Zeitstempeln (start/end in Quell-Sekunden des Originalvideos, inkl. einzelner Wörter in transcript[].words wenn Sprache hörbar ist). Antworte in derselben Sprache wie das Video bzw. der Nutzer (Deutsch oder Englisch).
-2. SCHNITTE (keepSegments): Entferne lange Sprechpausen, Stille am Anfang/Ende und Versprecher. Behalte alle inhaltlich starken Aussagen. Alle Zeitangaben beziehen sich auf die Original-Videosekunden (0 bis mainDuration).
-3. BILDEINBLENDUNGEN (overlays): Betrachte jedes hochgeladene Bild (image_1, image_2 ...) genau. Blende Bilder NUR an den Stellen ein, an denen der Sprecher inhaltlich über das passende Thema spricht! Wähle eine passende Animation (pop, zoom-in, slide-up, slide-left, fade), ein sauberes Layout (pip-top-right, pip-top-left, center-card, pip-bottom oder fullscreen) und kenBurns: true für statische Bilder, damit sie lebendig wirken. Erkläre in "reason" kurz auf menschliche Art, warum das Bild genau dort passt.
-4. UNTERTITEL (captions): Erzeuge kurze, knackige, gut lesbare Untertitel-Zeilen (3–7 Wörter pro Zeile) exakt synchron zum Gesagten und wähle das passende Preset (tiktok-pop, gaming-bold, minimal-lower, editorial-clean).
-5. AUDIO-MIX (audio): Stimme klar hervorheben (voiceGainDb ca. +2 bis +4 dB, voiceClarity: true). Wenn Musik (music_1) vorhanden ist, setze musicRef: "music_1", musicGainDb auf ca. -18 bis -14 dB, duckUnderSpeech: true, duckDb: -11, sanftes musicFadeIn/musicFadeOut und targetLufs: -14.
-6. ZOOMS (zooms): Setze dezente Punch-In-Zooms (scale 1.08–1.15) auf wichtige Aussagen.
+1. TRANSKRIPTION: Höre jedes gesprochene Wort mit exakten Sekunden-Zeitstempeln (transcript[].words wenn Sprache hörbar ist). Sprache passend zum Video/Nutzer.
+2. PRÄZISIONS-SCHNITT (keepSegments): Entferne alle Sprechpausen, Fehlstarts/Stotterer und tote Randsekunden unter Berücksichtigung der DSP-Sprachgrenzen (lasse ~100 ms Atem-Polster, damit nie ein Wort abgehackt wird). Bei Wunsch nach „Hook“/„Viral“ darfst du ein starkes Cold-Open-Segment an den Anfang setzen (coldOpenHook).
+3. ANIMIERTE BILDEINBLENDUNGEN (overlays): Analysiere jedes Bild inhaltlich und blende es GENAU an den inhaltlich passenden Aussagen ein (idealerweise auf einen Musik-Beat aus der DSP-Liste). Wähle Layout (pip-top-right, pip-top-left, center-card, pip-bottom, fullscreen), Animation (pop, slide-up, slide-left, zoom-in, fade) und kenBurns: true für statische Fotos.
+4. UNTERTITEL (captions): Kurze, kontrastreiche Zeilen (3–7 Wörter) exakt zum Gesagten.
+5. AUDIO-MIX (audio): Stimme klar (voiceGainDb +2 bis +4 dB, voiceClarity: true), Musik auf ca. -18 bis -14 dB mit duckUnderSpeech: true und targetLufs: -14.
+6. ZOOMS (zooms): Dezente Punch-In-Zooms (1.08–1.15) auf Betonungen und Szenenwechsel.
 
-Gib AUSSCHLIESSLICH valides JSON gemäß dem Schema zurück. Keine Emojis, keine KI-Floskeln.`;
+Gib AUSSCHLIESSLICH valides JSON gemäß Schema aus. Keine Emojis, keine Chatbot-Floskeln.`;
 
 export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutResult> {
   const refs = buildBridgeAssetRefs(req.mainAsset, req.overlayAssets, req.musicAsset);
   const ctx = { mainDuration: req.mainAsset.duration, refs };
 
-  // Local instant mode when user hasn't entered a Gemini API key yet
-  if (!req.geminiConfig.connected || !req.geminiConfig.apiKey.trim()) {
-    req.onProgress?.(30, 'Analysiere Sprach-Wellenform & Pausen lokal…');
-    await new Promise((r) => setTimeout(r, 120));
-    req.onProgress?.(75, 'Synchronisiere Einblendungen, Untertitel & Audio-Ducking…');
-    const plan = buildSmartLocalCutPlan(req, refs);
+  // Stage 1 + 2: Local DSP + Computer Vision Pre-Analysis (runs for BOTH local & cloud models!)
+  req.onProgress?.(22, 'DSP analysiert Sprachband, Pausen, Stotterer & Musik-Beats…');
+  const pLower = req.prompt.toLowerCase();
+  const dsp = analyzeAudioDsp(req.mainAsset, req.musicAsset, {
+    tight: pLower.includes('schnell') || pLower.includes('tight') || pLower.includes('tiktok'),
+  });
+
+  req.onProgress?.(40, 'Vision-Analyse prüft Szenenwechsel, Motiv-Fokus & Belichtung…');
+  const vision = await analyzeVideoVision(req.mainAsset);
+
+  const chosenModel = req.selectedModel && req.selectedModel !== 'vela-core'
+    ? req.selectedModel
+    : req.geminiConfig.model;
+
+  const useLocalOnly =
+    req.selectedModel === 'vela-core' ||
+    !req.geminiConfig.connected ||
+    !req.geminiConfig.apiKey.trim();
+
+  if (useLocalOnly) {
+    req.onProgress?.(78, 'Vela Core v2 kompiliert Schnittplan, Overlays & Audio-Mix…');
+    const plan = buildSmartLocalCutPlan(req, refs, dsp, vision);
     req.onProgress?.(100, 'Schnittplan bereit');
     return {
       plan,
       refs,
       engine: 'local-neural',
+      dspSummary: dsp.summaryNote,
+      subjectFocus: vision.subjectFocus,
     };
   }
 
-  // Real Gemini 4 Multimodal Schnitt-Bridge (strictly @google/genai)
+  // Stage 3: Cloud Model Planning grounded with exact DSP + Vision telemetry
   const ai = new GoogleGenAI({ apiKey: req.geminiConfig.apiKey.trim() });
   const inputBlocks: Array<Record<string, unknown>> = [];
 
-  // Attach video on initial turn or when no previous interaction exists
   const reuseTurn = Boolean(req.geminiConfig.lastInteractionId && req.previousPlan);
   if (!reuseTurn) {
     const videoBlock = await prepareVideoInputBlock(ai, req.mainAsset, req.onProgress);
     inputBlocks.push({
       type: 'text',
-      text: `Hauptvideo [main_video]: "${req.mainAsset.name}" (Dauer: ${req.mainAsset.duration.toFixed(2)}s, Auflösung: ${req.mainAsset.width}x${req.mainAsset.height}).`,
+      text: `Hauptvideo [main_video]: "${req.mainAsset.name}" (Dauer: ${req.mainAsset.duration.toFixed(2)}s, ${req.mainAsset.width}x${req.mainAsset.height}).`,
     });
     inputBlocks.push(videoBlock as unknown as Record<string, unknown>);
 
@@ -421,28 +476,27 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       ovIndex++;
       req.onProgress?.(
         58 + Math.min(12, ovIndex * 3),
-        `Übergebe Einblendung ${refEntry.ref} (${ov.name}) an Gemini…`
+        `Übergebe Einblendung ${refEntry.ref} (${ov.name})…`
       );
       if (ov.kind === 'image') {
         const imgBlock = await prepareImageBlock(ov);
         inputBlocks.push({
           type: 'text',
-          text: `Einblendungs-Bild [${refEntry.ref}]: "${ov.name}" (${ov.width}x${ov.height}). Analysiere den Bildinhalt und platziere es an der inhaltlich passenden Stelle im Video.`,
+          text: `Einblendungs-Bild [${refEntry.ref}]: "${ov.name}" (${ov.width}x${ov.height}).`,
         });
         if (imgBlock) inputBlocks.push(imgBlock);
       } else {
         inputBlocks.push({
           type: 'text',
-          text: `B-Roll Video [${refEntry.ref}]: "${ov.name}" (Dauer: ${ov.duration.toFixed(2)}s).`,
+          text: `B-Roll Video [${refEntry.ref}]: "${ov.name}" (${ov.duration.toFixed(2)}s).`,
         });
       }
     }
 
     if (req.musicAsset) {
-      const bpm = estimateAudioPeakBpm(req.musicAsset);
       inputBlocks.push({
         type: 'text',
-        text: `Hintergrundmusik [music_1]: "${req.musicAsset.name}" (Dauer: ${req.musicAsset.duration.toFixed(2)}s, geschätztes Tempo ~${bpm} BPM).`,
+        text: `Hintergrundmusik [music_1]: "${req.musicAsset.name}" (${req.musicAsset.duration.toFixed(2)}s, ~${dsp.estimatedBpm} BPM).`,
       });
       const musicBlock = await prepareMusicBlock(req.musicAsset);
       if (musicBlock) inputBlocks.push(musicBlock);
@@ -453,28 +507,42 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
     .map((r) => `- ${r.ref}: ${r.kind} "${r.name}" (role=${r.role}, duration=${r.duration.toFixed(2)}s)`)
     .join('\n');
 
+  const dspTelemetry = [
+    `DSP Sprach-Segmente (nutze diese genauen Grenzen als Anhaltspunkt): ${JSON.stringify(dsp.speechSegments)}`,
+    dsp.bestHookWindow
+      ? `Stärkstes Hook-Fenster: ${dsp.bestHookWindow.start}s–${dsp.bestHookWindow.end}s`
+      : null,
+    dsp.musicBeats.length
+      ? `Musik-Beats (${dsp.estimatedBpm} BPM): [${dsp.musicBeats.slice(0, 24).join(', ')}]`
+      : null,
+    vision.sceneCuts.length ? `Visuelle Szenenwechsel: [${vision.sceneCuts.join(', ')}]` : null,
+    `Nutzbarer Frame-Bereich: ${vision.usableStart}s bis ${vision.usableEnd}s`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
   const previousContext = req.previousPlan
-    ? `\nAktueller Schnittplan (passe diesen gezielt nach dem Wunsch des Nutzers an):\n${JSON.stringify(req.previousPlan)}`
+    ? `\nAktueller Schnittplan (gezielt verfeinern):\n${JSON.stringify(req.previousPlan)}`
     : '';
 
   inputBlocks.push({
     type: 'text',
-    text: `Verfügbare Assets (verwende in overlays[].assetRef und audio.musicRef NUR diese IDs):\n${assetCatalog}\nHauptvideo-Gesamtdauer: ${req.mainAsset.duration.toFixed(2)} Sekunden.${previousContext}\n\nAnweisung des Nutzers: "${req.prompt}"`,
+    text: `Assets (in overlays[].assetRef und audio.musicRef NUR diese IDs verwenden):\n${assetCatalog}\n\nVoranalysierte Signal- & Bild-Telemetrie:\n${dspTelemetry}${previousContext}\n\nAnweisung: "${req.prompt}"`,
   });
 
-  const invokeGemini = async (extraErrorHint?: string, dropPreviousId?: boolean) => {
+  const invokeModel = async (extraErrorHint?: string, dropPreviousId?: boolean) => {
     const blocks = extraErrorHint
       ? [
           ...inputBlocks,
           {
             type: 'text',
-            text: `Korrigiere diesen Validierungsfehler aus dem vorherigen Versuch und gib vollständiges valides JSON zurück: ${extraErrorHint}`,
+            text: `Korrigiere diesen Validierungsfehler und liefere vollständiges JSON: ${extraErrorHint}`,
           },
         ]
       : inputBlocks;
 
     return ai.interactions.create({
-      model: req.geminiConfig.model,
+      model: chosenModel,
       previous_interaction_id: dropPreviousId ? undefined : req.geminiConfig.lastInteractionId,
       system_instruction: CUT_PLANNER_SYSTEM_INSTRUCTION,
       input: blocks as never,
@@ -487,14 +555,13 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   };
 
   try {
-    req.onProgress?.(74, `Gemini (${req.geminiConfig.model}) erstellt den Schnittplan…`);
+    req.onProgress?.(74, `Modell (${chosenModel}) kompiliert den Schnittplan…`);
     let interaction: unknown;
     try {
-      interaction = await invokeGemini();
+      interaction = await invokeModel();
     } catch (firstErr) {
-      // Free-tier interactions expire after 24h; retry cleanly without previous_interaction_id
       if (req.geminiConfig.lastInteractionId) {
-        interaction = await invokeGemini(undefined, true);
+        interaction = await invokeModel(undefined, true);
       } else {
         throw firstErr;
       }
@@ -505,20 +572,25 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
     try {
       plan = validateCutPlan(extractJsonObject(rawText), ctx);
     } catch (valErr) {
-      // 1x self-healing retry with explicit validation feedback
-      req.onProgress?.(86, 'Validiere & repariere Schnittplan-Zeitstempel…');
+      req.onProgress?.(88, 'Validiere Schnittplan-Zeitstempel…');
       const hint = valErr instanceof Error ? valErr.message : 'Ungültiges JSON';
-      interaction = await invokeGemini(hint, true);
+      interaction = await invokeModel(hint, true);
       const retryText = extractTextFromInteraction(interaction);
       plan = validateCutPlan(extractJsonObject(retryText), ctx);
     }
 
-    req.onProgress?.(100, 'Gemini Schnittplan validiert');
+    if (!plan.autoColorGrade) {
+      plan.autoColorGrade = vision.suggestedGrade;
+    }
+
+    req.onProgress?.(100, 'Schnittplan validiert');
     return {
       plan,
       refs,
       engine: 'gemini-bridge',
       interactionId: (interaction as { id?: string })?.id || undefined,
+      dspSummary: dsp.summaryNote,
+      subjectFocus: vision.subjectFocus,
     };
   } catch (err) {
     if (err instanceof CutPlanValidationError) {

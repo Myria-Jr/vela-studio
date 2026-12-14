@@ -46,7 +46,7 @@ export const CutPlanCard: React.FC<CutPlanCardProps> = ({ plan, stats, engine })
       <div className="px-3 py-2 border-b border-white/[0.08] flex items-center justify-between gap-2">
         <span className="text-[11.5px] font-semibold text-[#EDEDED] truncate">{plan.title}</span>
         <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/[0.07] text-[#A1A1A1] shrink-0">
-          {engine === 'gemini-bridge' ? 'GEMINI 4' : 'LOCAL ENGINE'}
+          {engine === 'gemini-bridge' ? 'VELA CLOUD' : 'VELA CORE V2'}
         </span>
       </div>
 

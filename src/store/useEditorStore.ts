@@ -1,5 +1,13 @@
 import { create } from 'zustand';
 import {
+  BillingInterval,
+  canExportSpec,
+  canUseModel,
+  PLANS,
+  PlanTier,
+  StudioEngineModelId,
+} from '../billing/plans';
+import {
   CAPTION_STYLE_PRESETS,
   CURATED_STYLE_VAULT,
   DEFAULT_COLOR_GRADE,
@@ -335,6 +343,20 @@ export interface EditorState {
 
   geminiConfig: GeminiConfig;
 
+  // Subscription, Billing & Selected Cut Model (Free / Pro / Studio via Stripe)
+  currentPlan: PlanTier;
+  billingInterval: BillingInterval;
+  dailyCutCount: number;
+  selectedEngineModel: StudioEngineModelId;
+  isPricingModalOpen: boolean;
+  isLegalModalOpen: boolean;
+
+  setPlanTier: (tier: PlanTier) => void;
+  setBillingInterval: (interval: BillingInterval) => void;
+  setSelectedEngineModel: (model: StudioEngineModelId) => boolean;
+  setPricingModalOpen: (open: boolean) => void;
+  setLegalModalOpen: (open: boolean) => void;
+
   // Navigation & Auth Actions
   setRoute: (route: AppRoute) => void;
   setAuthMode: (mode: 'signin' | 'signup') => void;
@@ -432,7 +454,7 @@ export interface EditorState {
   clearChatAttachments: () => void;
   runCutBridge: (prompt?: string) => Promise<void>;
   startFfmpegRender: (opts?: {
-    resolution?: '720p' | '1080p';
+    resolution?: '720p' | '1080p' | '4k';
     fps?: 24 | 30 | 60;
     autoDownload?: boolean;
   }) => Promise<void>;
@@ -532,7 +554,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       role: 'assistant',
       timestamp: 'Ready',
       content:
-        'Hänge Videos, Bilder und Musik direkt hier im Chat an oder beschreibe deinen Schnitt. Die Vela Schnitt-Bridge erstellt mit Gemini den Schnittplan (Pausen, animierte Bildeinblendungen, Untertitel, Audio-Ducking) und rendert die fertige MP4 mit FFmpeg im Hintergrund.',
+        'Hänge Videos, Bilder und Musik direkt in der Studio Console an oder beschreibe den gewünschten Schnitt. Vela analysiert Sprache, Szenen und Beats automatisch, platziert Bildeinblendungen sowie Untertitel und rendert deine MP4 per FFmpeg.',
     },
   ],
   isAiExecuting: false,
@@ -555,6 +577,41 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     model: 'gemini-4-hydrogen',
     connected: false,
   },
+
+  currentPlan: 'free',
+  billingInterval: 'monthly',
+  dailyCutCount: 0,
+  selectedEngineModel: 'vela-core',
+  isPricingModalOpen: false,
+  isLegalModalOpen: false,
+
+  setPlanTier: (currentPlan) => {
+    try {
+      localStorage.setItem('vela_plan_tier_v1', currentPlan);
+    } catch {
+      // Ignore storage errors
+    }
+    set({ currentPlan });
+  },
+
+  setBillingInterval: (billingInterval) => set({ billingInterval }),
+
+  setSelectedEngineModel: (model) => {
+    const state = get();
+    if (!canUseModel(state.currentPlan, model)) {
+      set({ isPricingModalOpen: true });
+      return false;
+    }
+    set((s) => ({
+      selectedEngineModel: model,
+      geminiConfig:
+        model === 'vela-core' ? s.geminiConfig : { ...s.geminiConfig, model },
+    }));
+    return true;
+  },
+
+  setPricingModalOpen: (isPricingModalOpen) => set({ isPricingModalOpen }),
+  setLegalModalOpen: (isLegalModalOpen) => set({ isLegalModalOpen }),
 
   setRoute: (currentRoute) => {
     if (get().isPlaying && currentRoute !== 'studio') {
@@ -819,6 +876,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   hydrateFromPersistentStorage: async () => {
     try {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const checkoutStatus = params.get('checkout');
+        const checkoutPlan = params.get('plan');
+        let restoredPlan: PlanTier = 'free';
+        const savedPlan = localStorage.getItem('vela_plan_tier_v1');
+        if (savedPlan === 'free' || savedPlan === 'pro' || savedPlan === 'studio') {
+          restoredPlan = savedPlan;
+        }
+        if (checkoutStatus === 'success' && (checkoutPlan === 'pro' || checkoutPlan === 'studio')) {
+          restoredPlan = checkoutPlan;
+          localStorage.setItem('vela_plan_tier_v1', restoredPlan);
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const usageRaw = localStorage.getItem('vela_daily_cuts_v1');
+        let dailyCutCount = 0;
+        if (usageRaw) {
+          const parsed = JSON.parse(usageRaw) as { date?: string; count?: number };
+          if (parsed.date === today && typeof parsed.count === 'number') {
+            dailyCutCount = parsed.count;
+          }
+        }
+        set({ currentPlan: restoredPlan, dailyCutCount });
+      }
       const [storedProjects, storedStyles, storedMedia] = await Promise.all([
         loadProjectsPersistent(),
         loadStyleVaultPersistent(),
@@ -1776,6 +1858,18 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     if (state.isAiExecuting) return;
 
+    const planSpec = PLANS[state.currentPlan];
+    if (state.dailyCutCount >= planSpec.dailyCutLimit) {
+      set({ isPricingModalOpen: true });
+      return;
+    }
+
+    const chosenModel = state.selectedEngineModel;
+    if (!canUseModel(state.currentPlan, chosenModel)) {
+      set({ isPricingModalOpen: true });
+      return;
+    }
+
     const attached = state.chatAttachments.map((c) => ({ ...c }));
     const prompt =
       (rawPrompt || '').trim() ||
@@ -1856,6 +1950,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         musicAsset,
         previousPlan: state.activeCutPlan,
         geminiConfig: state.geminiConfig,
+        selectedModel: state.selectedEngineModel,
+        allowHook: planSpec.allowColdOpenHook,
         onProgress: (pct, stage) => {
           set((s) => ({
             liveChecklist: s.liveChecklist.map((step) => {
@@ -1923,9 +2019,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         ],
       };
 
+      const nextDaily = state.dailyCutCount + 1;
+      try {
+        localStorage.setItem(
+          'vela_daily_cuts_v1',
+          JSON.stringify({ date: new Date().toISOString().slice(0, 10), count: nextDaily })
+        );
+      } catch {
+        // Ignore storage error
+      }
+
       set((s) => ({
         tracks: nextTracks,
         aspectRatio: nextRatio,
+        reframe: res.subjectFocus
+          ? { ...s.reframe, focusX: res.subjectFocus.x, focusY: res.subjectFocus.y }
+          : s.reframe,
         selectedClipId: firstMain,
         playheadTime: 0,
         activeCutPlan: res.plan,
@@ -1933,6 +2042,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           ...s.cutPlansById,
           [planId]: { plan: res.plan, stats: planStats, engine: res.engine },
         },
+        dailyCutCount: nextDaily,
         audioClarityEnabled: res.plan.audio.voiceClarity,
         autoDuckingEnabled: res.plan.audio.duckUnderSpeech,
         aiImpactStats: impact,
@@ -1994,6 +2104,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     const resolution = opts?.resolution || '1080p';
     const fps = opts?.fps || 30;
+    const exportCheck = canExportSpec(state.currentPlan, resolution, fps);
+    if (!exportCheck.allowed) {
+      set({ isPricingModalOpen: true });
+      return;
+    }
     const autoDownload = opts?.autoDownload ?? true;
     const safeProject =
       (state.projectName || 'vela-master')

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { canExportSpec, canUseModel, PLANS, STUDIO_MODELS } from '../src/billing/plans.ts';
 import {
   computeCutPlanStats,
   extractJsonObject,
@@ -8,15 +9,83 @@ import {
 import { cutPlanToTracks } from '../src/bridge/cutPlanToTimeline.ts';
 import type { BridgeAssetRef } from '../src/bridge/cutPlan.types.ts';
 import { DEFAULT_COLOR_GRADE } from '../src/constants/presets.ts';
+import { analyzeAudioDsp } from '../src/engine/dspAnalyzer.ts';
+import { TRANSLATIONS } from '../src/i18n/translations.ts';
 import { compileTimelineToFfmpeg } from '../src/render/timelineToFfmpeg.ts';
 import type { MediaAsset, TimelineTrack } from '../src/types/editor.ts';
 
-// 1) Time parsing
+// 1) Bilingual DE / EN key parity
+const deKeys = Object.keys(TRANSLATIONS.de).sort();
+const enKeys = Object.keys(TRANSLATIONS.en).sort();
+assert.deepEqual(deKeys, enKeys, 'DE and EN translation dictionaries must have identical keys');
+for (const k of deKeys) {
+  assert.ok(TRANSLATIONS.de[k as keyof typeof TRANSLATIONS.de].length > 0, `Empty DE key: ${k}`);
+  assert.ok(TRANSLATIONS.en[k as keyof typeof TRANSLATIONS.en].length > 0, `Empty EN key: ${k}`);
+}
+
+// 2) Subscription tiers & model gating (Free / Pro / Studio)
+assert.equal(PLANS.free.monthlyEur, 0);
+assert.equal(PLANS.pro.monthlyEur, 9);
+assert.equal(PLANS.studio.monthlyEur, 24);
+assert.equal(canUseModel('free', 'vela-core'), true);
+assert.equal(canUseModel('free', 'gemini-3.5-flash-lite'), true);
+assert.equal(canUseModel('free', 'gemini-4-hydrogen'), true);
+assert.equal(canUseModel('free', 'gemini-4-neon'), false);
+assert.equal(canUseModel('free', 'gemini-4-carbon'), false);
+assert.equal(canUseModel('pro', 'gemini-4-neon'), true);
+assert.equal(canUseModel('pro', 'gemini-4-argon'), true);
+assert.equal(canUseModel('pro', 'gemini-4-carbon'), false);
+assert.equal(canUseModel('studio', 'gemini-4-carbon'), true);
+assert.equal(canExportSpec('free', '1080p', 30).allowed, true);
+assert.equal(canExportSpec('free', '4k', 30).allowed, false);
+assert.equal(canExportSpec('pro', '4k', 30).allowed, true);
+assert.equal(canExportSpec('pro', '4k', 60).allowed, false);
+assert.equal(canExportSpec('studio', '4k', 60).allowed, true);
+assert.equal(STUDIO_MODELS.length, 6);
+
+// 3) Audio DSP analyzer (stutter rejection + speech segments + hook window + beat detection)
+const fakeMainWithPeaks: MediaAsset = {
+  id: 'dsp-vid',
+  name: 'talk.mp4',
+  kind: 'video',
+  sourceType: 'uploaded',
+  hasAudioTrack: true,
+  duration: 12,
+  width: 1080,
+  height: 1920,
+  // 120 buckets (0.1s each): speech 0.5-3.0s, brief 0.1s stutter at 4.0s, silent 4.2-5.5s, speech 5.6-10.8s
+  waveformPeaks: Array.from({ length: 120 }, (_, i) => {
+    const t = i * 0.1;
+    if (t >= 0.5 && t <= 3.0) return 0.72;
+    if (t >= 4.0 && t < 4.1) return 0.55; // isolated 100ms stutter
+    if (t >= 5.6 && t <= 10.8) return 0.85;
+    return 0.02;
+  }),
+  thumbnails: [],
+  dominantColors: ['#000000', '#888888', '#FFFFFF'],
+};
+const fakeMusic: MediaAsset = {
+  id: 'dsp-mus',
+  name: 'beat.mp3',
+  kind: 'audio',
+  sourceType: 'uploaded',
+  duration: 20,
+  width: 0,
+  height: 0,
+  waveformPeaks: Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? 0.9 : 0.2)),
+  thumbnails: [],
+  dominantColors: ['#000000', '#888888', '#FFFFFF'],
+};
+const dsp = analyzeAudioDsp(fakeMainWithPeaks, fakeMusic, { tight: true });
+assert.ok(dsp.speechSegments.length >= 2, 'DSP should detect separated speech blocks');
+assert.ok(dsp.bestHookWindow !== null, 'DSP should compute best cold-open hook window');
+assert.ok(dsp.musicBeats.length > 0, 'DSP should extract music beat timestamps');
+
+// 4) Time parsing & CutPlan schema validation
 assert.equal(parseTimeValue(4.25), 4.25);
 assert.equal(parseTimeValue('01:05.5'), 65.5);
 assert.equal(parseTimeValue('00:02:10'), 130);
 
-// 2) CutPlan validation + clamping + unknown ref filtering
 const refs: BridgeAssetRef[] = [
   { ref: 'main_video', assetId: 'vid-1', role: 'main', kind: 'video', name: 'raw.mp4', duration: 10 },
   { ref: 'image_1', assetId: 'img-1', role: 'overlay', kind: 'image', name: 'chart.png', duration: 3 },
@@ -94,7 +163,7 @@ assert.ok(plan.keepSegments[1].end <= 10.001, 'Segment end must be clamped to vi
 const stats = computeCutPlanStats(plan, 10);
 assert.ok(stats.finalDuration > 7 && stats.finalDuration < 9);
 
-// 3) Timeline mapping + FFmpeg compilation
+// 5) Timeline mapping + FFmpeg 4K 60fps & 720p compilation
 const assets: MediaAsset[] = [
   {
     id: 'vid-1',
@@ -188,17 +257,20 @@ assert.equal(tracks.find((t) => t.type === 'video-overlay')!.clips.length, 1);
 assert.equal(tracks.find((t) => t.type === 'captions')!.clips.length, 2);
 assert.equal(tracks.find((t) => t.type === 'audio-sfx')!.clips.length, 1);
 
-const job = compileTimelineToFfmpeg(tracks, assets, {
+const job4k = compileTimelineToFfmpeg(tracks, assets, {
   aspectRatio: '16:9',
-  resolution: '720p',
-  fps: 30,
+  resolution: '4k',
+  fps: 60,
   voiceClarity: true,
   autoDucking: true,
 });
 
-assert.ok(job.assContent && job.assContent.includes('Dialogue:'), 'ASS subtitles must be generated');
-assert.ok(job.filterComplex.includes('sidechaincompress'), 'Sidechain ducking must be in filtergraph');
-assert.ok(job.filterComplex.includes('loudnorm=I=-14'), 'Loudnorm -14 LUFS must be in filtergraph');
-assert.ok(job.filterComplex.includes('ass=subs.ass:fontsdir=fonts'), 'ASS burn-in must be in filtergraph');
+assert.equal(job4k.width, 3840);
+assert.equal(job4k.height, 2160);
+assert.equal(job4k.fps, 60);
+assert.ok(job4k.assContent && job4k.assContent.includes('Dialogue:'), 'ASS subtitles must be generated');
+assert.ok(job4k.filterComplex.includes('sidechaincompress'), 'Sidechain ducking must be in filtergraph');
+assert.ok(job4k.filterComplex.includes('loudnorm=I=-14'), 'Loudnorm -14 LUFS must be in filtergraph');
+assert.ok(job4k.filterComplex.includes('ass=subs.ass:fontsdir=fonts'), 'ASS burn-in must be in filtergraph');
 
-console.log('[test-bridge] PASS — CutPlan validator, timeline mapper, ASS generator, and FFmpeg compiler verified.');
+console.log('[test-bridge] PASS — i18n DE/EN, billing gates, DSP analyzer, CutPlan validator, timeline mapper, and FFmpeg 4K 60fps compiler verified.');

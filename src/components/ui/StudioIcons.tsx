@@ -6,18 +6,22 @@ interface IconProps {
 
 export const VelaLogo: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   <svg
-    viewBox="0 0 24 24"
+    viewBox="0 0 100 100"
     fill="none"
-    stroke="currentColor"
-    strokeWidth="1.5"
-    strokeLinecap="round"
-    strokeLinejoin="round"
     className={className}
     aria-hidden="true"
   >
-    <rect x="3.2" y="3.2" width="17.6" height="17.6" rx="5.2" opacity="0.45" />
-    <path d="M7.2 6.8L12 17.6L16.8 6.8" strokeWidth="1.8" />
-    <circle cx="12" cy="11.2" r="1.3" fill="currentColor" stroke="none" />
+    <path
+      d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z"
+      fill="#171717"
+      stroke="#B0B0B0"
+      strokeWidth="2.4"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M43.5 22 H85 L64.8 57 Q49.5 41 43.5 22 Z"
+      fill="#F5F5F5"
+    />
   </svg>
 );
 

@@ -1,15 +1,20 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Cpu, Download, FileJson, Loader2, X, Zap } from 'lucide-react';
+import { canExportSpec } from '../billing/plans';
 import { ASPECT_RATIO_DIMENSIONS } from '../constants/presets';
 import { ExportProgress, exportTimelineToMp4, getTimelineDuration } from '../engine/exporter';
+import { useI18n } from '../i18n/useI18n';
 import { useEditorStore } from '../store/useEditorStore';
 import { RenderJobPanel } from './studio/RenderJobPanel';
 import { FilmstripIcon } from './ui/StudioIcons';
 
 export const ExportModal: React.FC = () => {
+  const { lang, t } = useI18n();
   const isOpen = useEditorStore((s) => s.isExportModalOpen);
   const setOpen = useEditorStore((s) => s.setExportModalOpen);
+  const currentPlan = useEditorStore((s) => s.currentPlan);
+  const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
   const projectName = useEditorStore((s) => s.projectName);
   const tracks = useEditorStore((s) => s.tracks);
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
@@ -25,7 +30,7 @@ export const ExportModal: React.FC = () => {
   const startFfmpegRender = useEditorStore((s) => s.startFfmpegRender);
 
   const [engineMode, setEngineMode] = useState<'ffmpeg' | 'webcodecs'>('ffmpeg');
-  const [quality, setQuality] = useState<'1080p' | '720p'>('1080p');
+  const [quality, setQuality] = useState<'720p' | '1080p' | '4k'>('1080p');
   const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
@@ -41,11 +46,17 @@ export const ExportModal: React.FC = () => {
   const isFfmpegBusy = renderJob.status === 'loading' || renderJob.status === 'rendering';
 
   const handleStartRender = async () => {
+    const exportGate = canExportSpec(currentPlan, quality, fps);
+    if (!exportGate.allowed) {
+      setPricingModalOpen(true);
+      return;
+    }
     if (engineMode === 'ffmpeg') {
       await startFfmpegRender({ resolution: quality, fps, autoDownload: true });
       return;
     }
 
+    const webQuality: '720p' | '1080p' = quality === '720p' ? '720p' : '1080p';
     setRendering(true);
     setResultUrl(null);
     setSavedPath(null);
@@ -59,7 +70,7 @@ export const ExportModal: React.FC = () => {
         tracks,
         mediaAssets,
         aspectRatio,
-        quality,
+        webQuality,
         masterVolume,
         (p) => setProgress(p),
         {
@@ -193,26 +204,35 @@ export const ExportModal: React.FC = () => {
         </div>
 
         {/* Resolution & FPS */}
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="space-y-2.5">
           <div className="space-y-1">
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-              Auflösung
+              {lang === 'de' ? 'Auflösung' : 'Resolution'}
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['1080p', '720p'] as const).map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => setQuality(q)}
-                  className={`rounded-[8px] h-9 text-[12px] font-mono border transition ${
-                    quality === q
-                      ? 'studio-btn-primary font-semibold'
-                      : 'vercel-btn-secondary text-[#A1A1A1]'
-                  }`}
-                >
-                  {q}
-                </button>
-              ))}
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['720p', '1080p', '4k'] as const).map((q) => {
+                const gate = canExportSpec(currentPlan, q, 30);
+                return (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => {
+                      if (!gate.allowed) {
+                        setPricingModalOpen(true);
+                        return;
+                      }
+                      setQuality(q);
+                    }}
+                    className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition ${
+                      quality === q
+                        ? 'studio-btn-primary font-semibold'
+                        : 'vercel-btn-secondary text-[#A1A1A1]'
+                    }`}
+                  >
+                    {q === '4k' ? `4K${!gate.allowed ? ' (Pro)' : ''}` : q}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -220,21 +240,30 @@ export const ExportModal: React.FC = () => {
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
               Framerate
             </div>
-            <div className="grid grid-cols-3 gap-1">
-              {([24, 30, 60] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setFps(f)}
-                  className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition tabular-timecode ${
-                    fps === f
-                      ? 'studio-btn-primary font-semibold'
-                      : 'vercel-btn-secondary text-[#A1A1A1]'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
+            <div className="grid grid-cols-3 gap-1.5">
+              {([24, 30, 60] as const).map((f) => {
+                const gate = canExportSpec(currentPlan, quality, f);
+                return (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => {
+                      if (!gate.allowed) {
+                        setPricingModalOpen(true);
+                        return;
+                      }
+                      setFps(f);
+                    }}
+                    className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition tabular-timecode ${
+                      fps === f
+                        ? 'studio-btn-primary font-semibold'
+                        : 'vercel-btn-secondary text-[#A1A1A1]'
+                    }`}
+                  >
+                    {f} fps{!gate.allowed ? ` (${gate.requiredTier.toUpperCase()})` : ''}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

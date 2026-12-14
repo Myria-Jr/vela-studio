@@ -15,6 +15,8 @@ import { InteractiveTutorial } from './components/tutorial/InteractiveTutorial';
 import { TactileCursor } from './components/ui/TactileCursor';
 import { AuthView } from './components/views/AuthView';
 import { LandingView } from './components/views/LandingView';
+import { LegalModal } from './components/views/LegalModal';
+import { PricingModal } from './components/views/PricingModal';
 import { ProjectHubView } from './components/views/ProjectHubView';
 import { useSpecularPointer } from './hooks/useSpecularPointer';
 import { useEditorStore } from './store/useEditorStore';
@@ -232,11 +234,13 @@ export function App() {
         )}
       </AnimatePresence>
 
-      {/* Walkthrough, Help, Engine & Export Modals */}
+      {/* Walkthrough, Help, Engine, Export, Pricing & Legal Modals */}
       <InteractiveTutorial />
       <HelpShortcutsModal />
       <ApiSettingsModal />
       <ExportModal />
+      <PricingModal />
+      <LegalModal />
       <TactileCursor />
     </div>
   );

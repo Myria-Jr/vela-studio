@@ -12,14 +12,19 @@ import {
   Sliders,
   Undo2,
 } from 'lucide-react';
+import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { AspectRatio } from '../../types/editor';
 import { VelaBrandLogo } from '../ui/BrandMark';
+import { LanguageToggle } from '../ui/LanguageToggle';
 
 const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
 
 export const StudioHeader: React.FC = () => {
+  const { t } = useI18n();
   const projectName = useEditorStore((s) => s.projectName);
+  const currentPlan = useEditorStore((s) => s.currentPlan);
+  const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
   const setProjectName = useEditorStore((s) => s.setProjectName);
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
   const setAspectRatio = useEditorStore((s) => s.setAspectRatio);
@@ -149,8 +154,18 @@ export const StudioHeader: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Zone: Media + Timeline Toggle + Help (?) + Settings + FFmpeg Export */}
+        {/* Right Zone: Plan Badge + Lang + Media + Timeline + Help + Settings + Export */}
         <div className="flex items-center justify-end gap-1.5 shrink-0">
+          <button
+            onClick={() => setPricingModalOpen(true)}
+            title="Plan & Models"
+            className="hidden lg:inline-flex vercel-btn-secondary rounded-[8px] px-2.5 h-9 items-center font-mono text-[10.5px] uppercase tracking-wider text-white whitespace-nowrap shrink-0"
+          >
+            {currentPlan}
+          </button>
+
+          <LanguageToggle className="hidden sm:inline-flex" />
+
           <button
             onClick={() => setActiveMobileSheet('media')}
             title="Open Media Vault & Import Videos, Images & Audio"
@@ -183,7 +198,7 @@ export const StudioHeader: React.FC = () => {
 
           <button
             onClick={() => setApiModalOpen(true)}
-            title="Gemini Schnitt-Bridge & Brand Settings"
+            title={t('settingsTitle')}
             aria-label="Settings"
             className="vercel-btn-secondary rounded-[8px] w-10 h-10 md:w-9 md:h-9 xl:w-auto xl:px-3 flex items-center justify-center gap-2 font-mono text-[11px] text-[#EDEDED] whitespace-nowrap shrink-0"
           >
@@ -193,7 +208,7 @@ export const StudioHeader: React.FC = () => {
               }`}
             />
             <span className="hidden xl:inline">
-              {geminiConfig.connected ? 'Gemini 4' : 'Local Engine'}
+              {geminiConfig.connected ? 'Cloud' : 'Vela Core'}
             </span>
             <Settings className="w-3.5 h-3.5 xl:hidden" />
           </button>
