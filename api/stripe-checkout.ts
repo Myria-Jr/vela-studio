@@ -101,6 +101,7 @@ export default async function handler(req: Req, res: Res) {
     params.set('line_items[0][price_data][unit_amount]', String(spec.unitAmount));
     params.set('line_items[0][price_data][recurring][interval]', spec.intervalUnit);
     params.set('line_items[0][price_data][product_data][name]', spec.productName);
+    params.set('line_items[0][price_data][product_data][tax_code]', process.env.STRIPE_TAX_CODE || 'txcd_10103001');
     params.set('line_items[0][quantity]', '1');
   }
 

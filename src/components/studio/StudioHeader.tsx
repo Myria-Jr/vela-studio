@@ -55,9 +55,9 @@ export const StudioHeader: React.FC = () => {
 
   return (
     <header className="w-full shrink-0 z-30">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+      <div className="flex items-center justify-between gap-2 min-w-0">
         {/* Left Zone: Back to Library + Vela Breadcrumb Pill + Save Indicator + Undo/Redo */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 shrink">
           <button
             onClick={handleBackToHub}
             title="Save and return to Projects"
@@ -67,7 +67,7 @@ export const StudioHeader: React.FC = () => {
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="rounded-[8px] bg-[#0A0A0A] border border-white/[0.12] px-3 h-10 md:h-9 flex items-center gap-2 min-w-0 max-w-[180px] sm:max-w-[250px]">
+          <div className="rounded-[8px] bg-[#0A0A0A] border border-white/[0.12] px-2.5 h-10 md:h-9 flex items-center gap-1.5 min-w-0 max-w-[150px] sm:max-w-[205px]">
             <VelaBrandLogo className="w-3.5 h-3.5 text-white shrink-0" />
             <span className="text-white/20 text-[12px]">/</span>
             {editingName ? (
@@ -77,13 +77,13 @@ export const StudioHeader: React.FC = () => {
                 onChange={(e) => setProjectName(e.target.value)}
                 onBlur={() => setEditingName(false)}
                 onKeyDown={(e) => e.key === 'Enter' && setEditingName(false)}
-                className="bg-black text-[12.5px] text-white px-2 py-0.5 rounded-[5px] outline-none border border-white/35 w-full min-w-0"
+                className="bg-black text-[12px] text-white px-2 py-0.5 rounded-[5px] outline-none border border-white/35 w-full min-w-0"
               />
             ) : (
               <button
                 onClick={() => setEditingName(true)}
                 title="Click to rename project"
-                className="text-[12.5px] font-medium text-[#EDEDED] hover:text-white truncate min-w-0"
+                className="text-[12px] font-medium text-[#EDEDED] hover:text-white truncate min-w-0"
               >
                 {projectName}
               </button>
@@ -91,8 +91,8 @@ export const StudioHeader: React.FC = () => {
           </div>
 
           <div
-            title="Auto-saved continuously to local IndexedDB / Desktop library"
-            className="hidden lg:flex items-center gap-1 px-2.5 h-8 rounded-[8px] bg-[#0A0A0A] border border-white/[0.09] font-mono text-[10.5px] text-[#888888] whitespace-nowrap shrink-0"
+            title="Auto-saved continuously to local & cloud library"
+            className="hidden xl:flex items-center gap-1 px-2 h-8 rounded-[8px] bg-[#0A0A0A] border border-white/[0.09] font-mono text-[10px] text-[#888888] whitespace-nowrap shrink-0"
           >
             {saveStatus === 'saving' ? (
               <Loader2 className="w-3 h-3 animate-spin text-white" />
