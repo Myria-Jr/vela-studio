@@ -4,7 +4,6 @@ dist-electron
 release
 build
 electron
-scripts
 .env
 .env.*
 *.exe

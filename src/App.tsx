@@ -28,8 +28,7 @@ export function App() {
   const activeMobileSheet = useEditorStore((s) => s.activeMobileSheet);
   const setAiSheetOpen = useEditorStore((s) => s.setAiSheetOpen);
   const setActiveMobileSheet = useEditorStore((s) => s.setActiveMobileSheet);
-  const uploadFiles = useEditorStore((s) => s.uploadFiles);
-  const setPrimaryRawVideo = useEditorStore((s) => s.setPrimaryRawVideo);
+  const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const hydrateFromPersistentStorage = useEditorStore((s) => s.hydrateFromPersistentStorage);
 
   useSpecularPointer();
@@ -102,10 +101,9 @@ export function App() {
   const handleGlobalDrop = async (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (e.dataTransfer.files?.length) {
-      const imported = await uploadFiles(e.dataTransfer.files);
-      const vid = imported.find((a) => a.kind === 'video');
-      if (vid && currentRoute === 'studio') {
-        setPrimaryRawVideo(vid.id);
+      await addChatAttachments(e.dataTransfer.files);
+      if (currentRoute === 'studio') {
+        setAiSheetOpen(true);
       }
     }
   };

@@ -177,6 +177,62 @@ export const ManualInspectorPanel: React.FC<ManualInspectorSheetProps> = ({ onCl
 
               {tab === 'transform' && (
                 <div className="space-y-3">
+                  {selectedClip.type === 'video-overlay' && (
+                    <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.12] p-3 space-y-2.5">
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+                        Einblendung · Layout &amp; Animation
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          aria-label="Overlay Layout"
+                          value={selectedClip.overlayLayout || 'pip-top-right'}
+                          onChange={(e) =>
+                            updateClipProps(
+                              selectedClip.id,
+                              { overlayLayout: e.target.value as typeof selectedClip.overlayLayout },
+                              true
+                            )
+                          }
+                          className="rounded-[7px] bg-black border border-white/[0.14] px-2 py-1.5 text-[11.5px] text-white outline-none"
+                        >
+                          <option value="pip-top-right">PiP Oben Rechts</option>
+                          <option value="pip-top-left">PiP Oben Links</option>
+                          <option value="center-card">Center Card</option>
+                          <option value="pip-bottom">PiP Unten</option>
+                          <option value="fullscreen">Vollbild</option>
+                        </select>
+                        <select
+                          aria-label="Overlay Animation"
+                          value={selectedClip.animationIn || 'pop'}
+                          onChange={(e) =>
+                            updateClipProps(
+                              selectedClip.id,
+                              { animationIn: e.target.value as typeof selectedClip.animationIn },
+                              true
+                            )
+                          }
+                          className="rounded-[7px] bg-black border border-white/[0.14] px-2 py-1.5 text-[11.5px] text-white outline-none"
+                        >
+                          <option value="pop">Pop-In</option>
+                          <option value="slide-up">Slide Up</option>
+                          <option value="slide-left">Slide Left</option>
+                          <option value="zoom-in">Zoom-In</option>
+                          <option value="fade">Fade</option>
+                          <option value="none">Keine</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center justify-between text-[11.5px] text-[#EDEDED]">
+                        <span>Ken-Burns Kamerafahrt</span>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedClip.kenBurns)}
+                          onChange={(e) =>
+                            updateClipProps(selectedClip.id, { kenBurns: e.target.checked }, true)
+                          }
+                        />
+                      </label>
+                    </div>
+                  )}
                   {(
                     [
                       { prop: 'scale', label: 'Scale', min: 0.3, max: 2.2, step: 0.02, def: selectedClip.transform.scale },

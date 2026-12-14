@@ -3,6 +3,7 @@ dist
 dist-electron
 release
 build
+public/ffmpeg
 .env
 .env.*
 *.log

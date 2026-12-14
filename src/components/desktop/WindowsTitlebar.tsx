@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Minus, Square, X } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
-import { VelaLogo } from '../ui/StudioIcons';
+import { VelaBrandLogo } from '../ui/BrandMark';
 
 export const WindowsTitlebar: React.FC = () => {
   const isDesktop = typeof window !== 'undefined' && Boolean(window.velaDesktop?.isDesktop);
@@ -22,23 +22,23 @@ export const WindowsTitlebar: React.FC = () => {
   return (
     <div
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-      className="h-[34px] w-full bg-[#09090B]/90 backdrop-blur-2xl border-b border-white/[0.08] px-3 flex items-center justify-between gap-3 shrink-0 z-50 select-none"
+      className="h-[34px] w-full bg-black/95 border-b border-white/[0.08] px-3 flex items-center justify-between gap-3 shrink-0 z-50 select-none"
     >
       <div className="flex items-center gap-2 min-w-0">
-        <div className="w-5 h-5 rounded-md bg-white/[0.08] border border-white/[0.14] flex items-center justify-center text-[#F5F5F7] shrink-0">
-          <VelaLogo className="w-3.5 h-3.5" />
+        <div className="w-5 h-5 rounded-[5px] bg-[#0A0A0A] border border-white/[0.16] flex items-center justify-center text-white shrink-0 overflow-hidden">
+          <VelaBrandLogo className="w-3.5 h-3.5" />
         </div>
-        <span className="text-[11.5px] font-semibold tracking-tight text-[#F5F5F7] whitespace-nowrap">
-          Vela Studio
+        <span className="text-[11.5px] font-semibold tracking-tight text-white whitespace-nowrap">
+          Vela
         </span>
         {currentRoute === 'studio' && (
           <>
             <span className="text-white/20 text-[11px]">/</span>
-            <span className="text-[11.5px] text-[#A8A5A0] truncate max-w-[200px]">
+            <span className="text-[11.5px] text-[#888888] truncate max-w-[200px]">
               {projectName}
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-[10px] text-[#D6D3CD] whitespace-nowrap">
-              {saveStatus === 'saving' ? 'Saving…' : 'Saved'}
+            <span className="px-2 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#A1A1A1] whitespace-nowrap">
+              {saveStatus === 'saving' ? 'Saving' : 'Saved'}
             </span>
           </>
         )}

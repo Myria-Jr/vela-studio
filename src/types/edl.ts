@@ -1,4 +1,4 @@
-import {
+import type {
   AspectRatio,
   CaptionStyle,
   ColorGradeParams,
@@ -155,9 +155,18 @@ export interface CompiledEDL {
   id: string;
   title: string;
   reasoning: string;
-  engine: 'local-neural' | 'gemini-4';
+  engine: 'local-neural' | 'gemini-4' | 'gemini-bridge';
   executionSteps: ExecutionChecklistStep[];
   operations: EDLOperation[];
+}
+
+export interface ChatAttachmentRef {
+  assetId: string;
+  name: string;
+  kind: 'video' | 'image' | 'audio';
+  role: 'main' | 'overlay' | 'music';
+  thumbnail?: string;
+  duration: number;
 }
 
 export interface AIChatMessage {
@@ -167,6 +176,10 @@ export interface AIChatMessage {
   timestamp: string;
   edl?: CompiledEDL;
   checklist?: ExecutionChecklistStep[];
+  attachments?: ChatAttachmentRef[];
+  /** Present when the message carries a Schnitt-Bridge cut plan */
+  cutPlanId?: string;
+  isError?: boolean;
 }
 
 export type GeminiModelId =

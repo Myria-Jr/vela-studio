@@ -107,7 +107,7 @@ export type DemoSceneId = 'keynote-raw' | 'viral-reference' | 'liquid-broll' | '
 export interface MediaAsset {
   id: string;
   name: string;
-  kind: 'video' | 'audio';
+  kind: 'video' | 'audio' | 'image';
   sourceType: 'uploaded' | 'procedural-demo';
   demoSceneId?: DemoSceneId;
   sfxKind?: 'whoosh' | 'riser' | 'pop' | 'shutter' | 'music-bed';
@@ -117,6 +117,7 @@ export interface MediaAsset {
   width: number;
   height: number;
   audioBuffer?: AudioBuffer;
+  hasAudioTrack?: boolean;
   waveformPeaks: number[];
   thumbnails: string[];
   dominantColors: [string, string, string];
@@ -163,7 +164,19 @@ export interface TimelineClip {
   captionStyle?: CaptionStyle;
   fxType?: FxType;
   fxIntensity?: number;
-  aiOrigin?: 'manual' | 'style-dna' | 'ai-director' | 'smart-utility';
+  aiOrigin?: 'manual' | 'style-dna' | 'ai-director' | 'smart-utility' | 'cut-bridge';
+  /** Schnitt-Bridge overlay presentation (image / video overlays) */
+  overlayLayout?: 'fullscreen' | 'pip-top-right' | 'pip-top-left' | 'pip-bottom' | 'center-card';
+  animationIn?: 'fade' | 'slide-up' | 'slide-left' | 'zoom-in' | 'pop' | 'none';
+  animationOut?: 'fade' | 'slide-down' | 'zoom-out' | 'none';
+  /** Seconds, default 0.35 */
+  animationDuration?: number;
+  kenBurns?: boolean;
+  /** Mix gain in dB used by the FFmpeg renderer (0 = unity) */
+  gainDb?: number;
+  role?: 'voice' | 'music' | 'sfx';
+  /** Human reason from the cut plan, shown in the inspector */
+  planReason?: string;
 }
 
 export interface TimelineTrack {

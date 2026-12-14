@@ -19,4 +19,22 @@ contextBridge.exposeInMainWorld('velaDesktop', {
     readJson: (key: string) => ipcRenderer.invoke('vela:storage:readJson', key),
     writeJson: (key: string, data: unknown) => ipcRenderer.invoke('vela:storage:writeJson', key, data),
   },
+  ffmpeg: {
+    run: (payload: {
+      jobId: string;
+      args: string[];
+      files: Array<{ path: string; bytes: Uint8Array }>;
+      outputName: string;
+      totalDuration: number;
+    }) => ipcRenderer.invoke('vela:ffmpeg:run', payload),
+    cancel: (jobId: string) => ipcRenderer.invoke('vela:ffmpeg:cancel', jobId),
+    onProgress: (cb: (evt: { jobId: string; progress: number }) => void) => {
+      const listener = (
+        _event: Electron.IpcRendererEvent,
+        evt: { jobId: string; progress: number }
+      ) => cb(evt);
+      ipcRenderer.on('vela:ffmpeg:progress', listener);
+      return () => ipcRenderer.removeListener('vela:ffmpeg:progress', listener);
+    },
+  },
 });

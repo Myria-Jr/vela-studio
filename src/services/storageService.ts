@@ -12,7 +12,7 @@ const STORE_MEDIA = 'media_blobs';
 export interface StoredMediaRecord {
   id: string;
   name: string;
-  kind: 'video' | 'audio';
+  kind: 'video' | 'audio' | 'image';
   mimeType: string;
   blob: Blob;
   duration: number;
@@ -206,7 +206,9 @@ export async function saveMediaAssetBlob(asset: MediaAsset): Promise<void> {
       id: asset.id,
       name: asset.name,
       kind: asset.kind,
-      mimeType: asset.file.type || (asset.kind === 'audio' ? 'audio/mpeg' : 'video/mp4'),
+      mimeType:
+        asset.file.type ||
+        (asset.kind === 'audio' ? 'audio/mpeg' : asset.kind === 'image' ? 'image/png' : 'video/mp4'),
       blob: asset.file,
       duration: asset.duration,
       width: asset.width,

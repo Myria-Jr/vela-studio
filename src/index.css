@@ -3,24 +3,24 @@
 @tailwind utilities;
 
 :root {
-  --glass-bg: rgba(22, 22, 24, 0.72);
-  --glass-bg-elevated: rgba(24, 24, 27, 0.88);
-  --obsidian: #070708;
-  --vela-charcoal: #161618;
-  --vela-divider: #2e2e32;
-  --vela-stone: #a8a5a0;
-  --vela-taupe: #d6d3cd;
-  --vela-white: #f5f5f7;
+  --glass-bg: rgba(10, 10, 10, 0.84);
+  --glass-bg-elevated: rgba(12, 12, 12, 0.94);
+  --obsidian: #000000;
+  --vela-charcoal: #0a0a0a;
+  --vela-divider: #1f1f1f;
+  --vela-stone: #888888;
+  --vela-taupe: #a1a1a1;
+  --vela-white: #ededed;
   --cursor-x: 50vw;
   --cursor-y: 50vh;
 
-  /* Apple Titanium / Leica Pure Monochrome Tonal Tokens */
-  --m3-primary: #d6d3cd;
-  --m3-primary-container: rgba(255, 255, 255, 0.12);
-  --m3-on-primary-container: #f5f5f7;
+  /* Vercel Geist Pure Neutral Monochrome Tokens */
+  --m3-primary: #ededed;
+  --m3-primary-container: rgba(255, 255, 255, 0.08);
+  --m3-on-primary-container: #ffffff;
   --m3-outline: rgba(255, 255, 255, 0.16);
-  --m3-glow-a: rgba(214, 211, 205, 0.12);
-  --m3-glow-b: rgba(168, 165, 160, 0.08);
+  --m3-glow-a: rgba(255, 255, 255, 0.06);
+  --m3-glow-b: rgba(255, 255, 255, 0.03);
 }
 
 * {
@@ -36,73 +36,76 @@ body,
   min-height: 100dvh;
   margin: 0;
   padding: 0;
-  background-color: #070708;
-  color: rgba(245, 245, 247, 0.94);
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', system-ui, sans-serif;
+  background-color: #000000;
+  color: #ededed;
+  font-family: 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  letter-spacing: -0.011em;
   user-select: none;
   overflow-x: hidden;
 }
 
 .obsidian-canvas {
   background:
-    radial-gradient(920px 620px at 32% -10%, var(--m3-glow-a), transparent 64%),
-    radial-gradient(840px 560px at 78% 106%, var(--m3-glow-b), transparent 62%),
-    #070708;
-  transition: background 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+    radial-gradient(ellipse 75% 42% at 50% -10%, rgba(255, 255, 255, 0.075), transparent 68%),
+    #000000;
 }
 
-/* Smoked Liquid Glass with Pointer-Reactive Specular Reflection (zero position override via :where) */
-:where(.liquid-glass, .liquid-glass-elevated, .liquid-pill) {
+/* Architectural vercel.com/home Structural Background Grid */
+.vercel-grid-bg {
+  background-size: 64px 64px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  -webkit-mask-image: radial-gradient(ellipse 80% 65% at 50% 26%, #000 35%, transparent 92%);
+  mask-image: radial-gradient(ellipse 80% 65% at 50% 26%, #000 35%, transparent 92%);
+}
+
+/* Vercel Geist Surfaces with Pointer-Reactive 1px Spotlight Hairline (zero position override via :where) */
+:where(.liquid-glass, .liquid-glass-elevated, .liquid-pill, .vercel-card) {
   --spec-x: 50%;
   --spec-y: 0%;
   --spec-opacity: 0;
   position: relative;
 }
 
-.liquid-glass {
-  background: rgba(22, 22, 24, 0.72);
-  backdrop-filter: blur(28px) saturate(135%);
-  -webkit-backdrop-filter: blur(28px) saturate(135%);
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  border-left: 1px solid rgba(255, 255, 255, 0.10);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-  border-right: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.07),
-    0 20px 44px -14px rgba(0, 0, 0, 0.8);
+.liquid-glass,
+.vercel-card {
+  background: rgba(10, 10, 10, 0.86);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 16px 40px -16px rgba(0, 0, 0, 0.9);
 }
 
 .liquid-glass-elevated {
-  background: rgba(24, 24, 27, 0.88);
-  backdrop-filter: blur(36px) saturate(140%);
-  -webkit-backdrop-filter: blur(36px) saturate(140%);
-  border-top: 1px solid rgba(255, 255, 255, 0.17);
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(10, 10, 10, 0.95);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.1),
-    0 32px 68px -18px rgba(0, 0, 0, 0.9);
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 28px 64px -18px rgba(0, 0, 0, 0.95);
 }
 
 .liquid-pill {
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(18px) saturate(125%);
-  -webkit-backdrop-filter: blur(18px) saturate(125%);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
-  transition: background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  background: #0a0a0a;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .liquid-pill:hover {
-  background: rgba(255, 255, 255, 0.11);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: #141414;
+  border-color: rgba(255, 255, 255, 0.24);
 }
 
-/* Pointer-Reactive Surface Reflection */
+/* Pointer-Reactive Surface Spotlight */
 .liquid-glass::before,
 .liquid-glass-elevated::before,
-.liquid-pill::before {
+.liquid-pill::before,
+.vercel-card::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -110,18 +113,19 @@ body,
   pointer-events: none;
   opacity: var(--spec-opacity, 0);
   background: radial-gradient(
-    240px circle at var(--spec-x) var(--spec-y),
-    rgba(255, 251, 243, 0.085),
-    transparent 65%
+    260px circle at var(--spec-x) var(--spec-y),
+    rgba(255, 255, 255, 0.055),
+    transparent 68%
   );
-  transition: opacity 0.26s ease;
+  transition: opacity 0.22s ease;
   z-index: 1;
 }
 
-/* Pointer-Reactive 1px Perimeter Rim Light Catch */
+/* Pointer-Reactive 1px Perimeter Spotlight Border (Vercel Geist style) */
 .liquid-glass::after,
 .liquid-glass-elevated::after,
-.liquid-pill::after {
+.liquid-pill::after,
+.vercel-card::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -131,28 +135,27 @@ body,
   opacity: var(--spec-opacity, 0);
   background: radial-gradient(
     180px circle at var(--spec-x) var(--spec-y),
-    rgba(255, 252, 245, 0.42),
-    rgba(255, 255, 255, 0.06) 55%,
+    rgba(255, 255, 255, 0.44),
+    rgba(255, 255, 255, 0.05) 55%,
     transparent 80%
   );
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  transition: opacity 0.26s ease;
+  transition: opacity 0.22s ease;
   z-index: 2;
 }
 
-/* Pure White / Brushed Silver Primary Button */
+/* Vercel Primary White CTA (#EDEDED -> #FFFFFF with #0A0A0A text) */
 .studio-btn-primary {
   position: relative;
   overflow: hidden;
-  background: #f5f5f7;
-  color: #09090b !important;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 10px 28px -8px rgba(0, 0, 0, 0.72);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease, filter 0.2s ease;
+  background: #ededed;
+  color: #0a0a0a !important;
+  border: 1px solid #ffffff;
+  transition:
+    transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease;
 }
 
 .studio-btn-primary:hover {
@@ -160,74 +163,43 @@ body,
 }
 
 .studio-btn-primary:active {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
-/* Moving Liquid-Glass Sheen Sweep (GPU transform only) */
+/* Vercel Secondary Dark Hairline Button */
+.vercel-btn-secondary {
+  background: #0a0a0a;
+  color: #ededed;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.vercel-btn-secondary:hover {
+  background: #141414;
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.vercel-btn-secondary:active {
+  transform: scale(0.985);
+}
+
 :where(.glass-sheen) {
   position: relative;
   overflow: hidden;
 }
 
-.glass-sheen::before {
-  content: '';
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  left: -65%;
-  width: 48%;
-  pointer-events: none;
-  background: linear-gradient(
-    105deg,
-    transparent 0%,
-    rgba(255, 252, 246, 0.04) 36%,
-    rgba(255, 252, 246, 0.22) 50%,
-    rgba(255, 252, 246, 0.04) 64%,
-    transparent 100%
-  );
-  transform: translate3d(0, 0, 0) skewX(-18deg);
-  opacity: 0;
-  transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
-  z-index: 3;
-}
-
-.glass-sheen:hover::before,
-.glass-sheen-active::before {
-  opacity: 1;
-  transform: translate3d(380%, 0, 0) skewX(-18deg);
-}
-
-@keyframes sheenSweepLoop {
-  0% {
-    opacity: 0;
-    transform: translate3d(-40%, 0, 0) skewX(-18deg);
-  }
-  20% {
-    opacity: 0.9;
-  }
-  75% {
-    opacity: 0.9;
-    transform: translate3d(380%, 0, 0) skewX(-18deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(380%, 0, 0) skewX(-18deg);
-  }
-}
-
-.glass-sheen-ambient::before {
-  animation: sheenSweepLoop 6.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
 .m3-tonal-pill {
-  background: var(--m3-primary-container);
-  border: 1px solid var(--m3-outline);
-  color: var(--m3-on-primary-container);
-  transition: background-color 0.25s ease, border-color 0.25s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
 }
 
 .m3-tonal-pill:hover {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.14);
 }
 
 .tabular-timecode {
@@ -247,13 +219,13 @@ body,
   scrollbar-width: none;
 }
 
-/* Precision Apple-style range sliders */
+/* Precision Vercel Geist range sliders */
 input[type='range'].vela-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 3px;
   border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   outline: none;
   cursor: pointer;
 }
@@ -261,17 +233,17 @@ input[type='range'].vela-slider {
 input[type='range'].vela-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
-  background: linear-gradient(180deg, #ffffff 0%, #d4d4d8 100%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
   transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 input[type='range'].vela-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.18);
+  transform: scale(1.16);
 }
 
 @media (pointer: coarse) {
@@ -285,12 +257,12 @@ input[type='range'].vela-slider::-webkit-slider-thumb:hover {
 }
 
 input[type='range'].vela-slider::-moz-range-thumb {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(0, 0, 0, 0.4);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
 }
 
 ::-webkit-scrollbar {
@@ -308,5 +280,5 @@ input[type='range'].vela-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.26);
 }

@@ -7,16 +7,19 @@ import {
   Edit3,
   Film,
   HelpCircle,
+  Image as ImageIcon,
   LogOut,
   Plus,
   Search,
+  Settings,
   ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { formatShortSec } from '../../utils/timecode';
-import { FilmstripIcon, FrameMatchIcon, VelaLogo } from '../ui/StudioIcons';
+import { useCustomBrandAssets, VelaBrandLogo } from '../ui/BrandMark';
+import { FilmstripIcon, FrameMatchIcon } from '../ui/StudioIcons';
 
 export const ProjectHubView: React.FC = () => {
   const currentUser = useEditorStore((s) => s.currentUser);
@@ -29,9 +32,14 @@ export const ProjectHubView: React.FC = () => {
   const duplicateSavedProject = useEditorStore((s) => s.duplicateSavedProject);
   const deleteSavedProject = useEditorStore((s) => s.deleteSavedProject);
   const loadVaultPresetAsActive = useEditorStore((s) => s.loadVaultPresetAsActive);
-  const uploadFiles = useEditorStore((s) => s.uploadFiles);
+  const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const signOutUser = useEditorStore((s) => s.signOutUser);
   const setHelpModalOpen = useEditorStore((s) => s.setHelpModalOpen);
+  const setApiModalOpen = useEditorStore((s) => s.setApiModalOpen);
+  const setRoute = useEditorStore((s) => s.setRoute);
+  const setAiSheetOpen = useEditorStore((s) => s.setAiSheetOpen);
+
+  const { bannerUrl } = useCustomBrandAssets();
 
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<'recent' | 'name'>('recent');
@@ -42,14 +50,18 @@ export const ProjectHubView: React.FC = () => {
 
   const handleUploadNewProject = async (files: FileList | null) => {
     if (!files?.length) return;
-    const imported = await uploadFiles(files);
-    const firstVideo = imported.find((a) => a.kind === 'video');
-    if (firstVideo) {
+    const added = await addChatAttachments(files);
+    const firstVideoRef = added.find((a) => a.kind === 'video');
+    if (firstVideoRef) {
+      const asset = useEditorStore.getState().mediaAssets.find((m) => m.id === firstVideoRef.assetId);
       createNewAiProject(
-        firstVideo.name.replace(/\.[^.]+$/, ''),
-        firstVideo.id,
-        firstVideo.height > firstVideo.width ? '9:16' : '16:9'
+        firstVideoRef.name.replace(/\.[^.]+$/, ''),
+        firstVideoRef.assetId,
+        asset && asset.height > asset.width ? '9:16' : '16:9'
       );
+    } else if (added.length > 0) {
+      setAiSheetOpen(true);
+      setRoute('studio');
     }
   };
 
@@ -72,24 +84,28 @@ export const ProjectHubView: React.FC = () => {
 
   const userInitial = (currentUser?.name || currentUser?.email || 'V')[0].toUpperCase();
   const vaultVideos = mediaAssets.filter((m) => m.kind === 'video');
+  const vaultImages = mediaAssets.filter((m) => m.kind === 'image');
 
   return (
-    <div className="obsidian-canvas w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
-      <header className="sticky top-0 z-30 px-4 sm:px-8 py-3 backdrop-blur-2xl bg-[#070708]/80 border-b border-white/[0.08]">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2.5">
+    <div className="bg-black text-[#EDEDED] w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
+      <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 backdrop-blur-md bg-black/85 border-b border-white/[0.08] shrink-0">
+        <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-[11px] bg-white/[0.08] border border-white/[0.16] text-[#F5F5F7] flex items-center justify-center shrink-0">
-              <VelaLogo className="w-4 h-4" />
-            </div>
+            <button
+              onClick={() => setRoute('landing')}
+              className="w-7 h-7 rounded-[7px] bg-[#0A0A0A] border border-white/[0.16] text-white flex items-center justify-center shrink-0 overflow-hidden"
+            >
+              <VelaBrandLogo className="w-4 h-4" />
+            </button>
             <div className="min-w-0">
-              <div className="text-[14px] font-semibold text-[#F5F5F7] truncate">
-                Vela Studio Library
+              <div className="text-[14px] font-semibold text-white truncate">
+                Vela / Projects
               </div>
               {currentUser && (
-                <div className="text-[11px] text-[#A8A5A0] flex items-center gap-1 truncate">
-                  <ShieldCheck className="w-3 h-3 text-[#D6D3CD] shrink-0" />
+                <div className="font-mono text-[10.5px] text-[#888888] flex items-center gap-1 truncate">
+                  <ShieldCheck className="w-3 h-3 text-[#A1A1A1] shrink-0" />
                   <span className="truncate">
-                    {currentUser.provider === 'google' ? 'Google • ' : ''}
+                    {currentUser.provider === 'google' ? 'Google · ' : ''}
                     {currentUser.email}
                   </span>
                 </div>
@@ -101,37 +117,46 @@ export const ProjectHubView: React.FC = () => {
             {currentUser && (
               <div
                 title={currentUser.email}
-                className="hidden sm:flex items-center gap-2 liquid-pill rounded-full pl-1.5 pr-3 h-9 max-w-[170px]"
+                className="hidden sm:flex items-center gap-2 rounded-full bg-[#0A0A0A] border border-white/[0.12] pl-1.5 pr-3 h-8 max-w-[170px]"
               >
-                <span className="w-6 h-6 rounded-full bg-[#F5F5F7] text-[#09090B] text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10.5px] font-bold flex items-center justify-center shrink-0">
                   {userInitial}
                 </span>
-                <span className="text-[12px] text-[#F5F5F7] truncate">{currentUser.name}</span>
+                <span className="text-[12px] text-[#EDEDED] truncate">{currentUser.name}</span>
               </div>
             )}
+
+            <button
+              onClick={() => setApiModalOpen(true)}
+              title="Gemini Key & Brand Logo/Banner"
+              aria-label="Settings"
+              className="vercel-btn-secondary rounded-[8px] w-9 h-9 flex items-center justify-center text-[#A1A1A1] hover:text-white shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
 
             <button
               onClick={() => setHelpModalOpen(true)}
               title="Walkthrough & Shortcuts (?)"
               aria-label="Help and Shortcuts"
-              className="liquid-pill rounded-full w-10 h-10 flex items-center justify-center text-[#D6D3CD] hover:text-white shrink-0"
+              className="vercel-btn-secondary rounded-[8px] w-9 h-9 flex items-center justify-center text-[#A1A1A1] hover:text-white shrink-0"
             >
               <HelpCircle className="w-4 h-4" />
             </button>
 
             <button
               onClick={() => createNewAiProject('Untitled Edit')}
-              className="studio-btn-primary glass-sheen rounded-full px-4 min-h-[42px] font-semibold text-[13px] flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="studio-btn-primary rounded-[8px] px-3.5 h-9 font-semibold text-[12.5px] flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span className="hidden xs:inline sm:inline">New Project</span>
+              <span className="hidden sm:inline">New Project</span>
             </button>
 
             <button
               onClick={() => signOutUser()}
               title="Sign Out"
               aria-label="Sign Out"
-              className="liquid-pill rounded-full w-10 h-10 flex items-center justify-center text-[#A8A5A0] hover:text-white shrink-0"
+              className="vercel-btn-secondary rounded-[8px] w-9 h-9 flex items-center justify-center text-[#888888] hover:text-white shrink-0"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -139,44 +164,51 @@ export const ProjectHubView: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-7 space-y-9">
-        {/* Hero Action Banner */}
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-4 sm:px-8 py-7 space-y-8">
+        {bannerUrl && (
+          <div className="rounded-[12px] overflow-hidden border border-white/[0.10] max-h-44 bg-[#0A0A0A]">
+            <img src={bannerUrl} alt="Vela Banner" className="w-full max-h-44 object-cover" />
+          </div>
+        )}
+
+        {/* Vercel Dashboard Overview Header */}
         <motion.section
-          initial={{ opacity: 0, y: 12 }}
+          initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
-          className="liquid-glass glass-sheen rounded-[26px] p-5 sm:p-8 flex flex-col md:flex-row md:items-center justify-between gap-5"
+          className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5"
         >
-          <div className="space-y-2 max-w-xl min-w-0">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full m3-tonal-pill text-[11px] font-semibold">
-              <FilmstripIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>Persistent Local Library • Auto-Save Active</span>
+          <div className="space-y-1.5 max-w-xl min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#888888]">
+              <FilmstripIcon className="w-3.5 h-3.5 text-white shrink-0" />
+              <span>Persistent Local Workspace · IndexedDB Auto-Save</span>
             </span>
-            <h1 className="text-2xl sm:text-3xl font-semibold text-[#F5F5F7] tracking-tight">
+            <h1 className="text-2xl sm:text-3xl font-semibold text-white tracking-[-0.03em]">
               Welcome back{currentUser?.name ? `, ${currentUser.name}` : ''}.
             </h1>
-            <p className="text-[13.5px] sm:text-[14px] text-[#A8A5A0] leading-relaxed">
-              Every project, uploaded clip, subtitle edit, and saved Reference Style persists automatically across sessions.
+            <p className="text-[13.5px] text-[#888888] leading-relaxed">
+              Importiere Videos, Bilder und Musik direkt für die Gemini Schnitt-Bridge oder öffne ein bestehendes Projekt.
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
             <input
               ref={fileRef}
               type="file"
-              accept="video/*"
+              multiple
+              accept="video/*,image/*,audio/*"
               className="hidden"
               onChange={(e) => handleUploadNewProject(e.target.files)}
             />
             <button
               onClick={() => fileRef.current?.click()}
-              className="liquid-pill rounded-full px-5 min-h-[46px] text-[13px] font-medium text-[#F5F5F7] flex items-center justify-center gap-2 whitespace-nowrap"
+              className="vercel-btn-secondary rounded-[8px] px-4 min-h-[40px] text-[12.5px] font-medium flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <Upload className="w-4 h-4 text-[#D6D3CD] shrink-0" />
-              <span>Import Footage</span>
+              <Upload className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
+              <span>Video / Bild / Musik laden</span>
             </button>
             <button
               onClick={() => createNewAiProject('Vertical Creator Cut', 'asset-vertical-creator', '9:16')}
-              className="studio-btn-primary glass-sheen rounded-full px-5 min-h-[46px] font-semibold text-[13px] flex items-center justify-center gap-2 whitespace-nowrap"
+              className="studio-btn-primary rounded-[8px] px-4 min-h-[40px] font-semibold text-[12.5px] flex items-center justify-center gap-1.5 whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>New 9:16 Reel</span>
@@ -184,34 +216,27 @@ export const ProjectHubView: React.FC = () => {
           </div>
         </motion.section>
 
-        {/* Persistent Project Cards Grid (CapCut / Photoshop Style) */}
+        {/* Search + Project Grid */}
         <section className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="text-[17px] font-semibold text-[#F5F5F7] flex items-center gap-2">
-              <Film className="w-4 h-4 text-[#D6D3CD] shrink-0" />
-              <span>Saved Projects ({filteredProjects.length})</span>
-            </h2>
-
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="relative flex-1 sm:w-56 min-w-0">
-                <Search className="w-3.5 h-3.5 text-[#A8A5A0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search projects..."
-                  className="w-full min-h-[38px] rounded-full bg-white/[0.05] border border-white/[0.1] focus:border-white/35 pl-8 pr-3 text-[12px] text-[#F5F5F7] placeholder:text-[#A8A5A0]/70 outline-none"
-                />
-              </div>
-
-              <button
-                onClick={() => setSortBy(sortBy === 'recent' ? 'name' : 'recent')}
-                title="Switch sort order"
-                className="liquid-pill rounded-full px-3 min-h-[38px] text-[11.5px] font-medium text-[#D6D3CD] hover:text-white flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
-                <span>Sort: {sortBy === 'recent' ? 'Recent' : 'Name'}</span>
-              </button>
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 text-[#666666] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search projects..."
+                className="w-full h-10 rounded-[8px] bg-[#0A0A0A] border border-white/[0.12] focus:border-white/40 pl-9 pr-3 text-[13px] text-white placeholder:text-[#666666] outline-none"
+              />
             </div>
+
+            <button
+              onClick={() => setSortBy(sortBy === 'recent' ? 'name' : 'recent')}
+              title="Switch sort order"
+              className="vercel-btn-secondary rounded-[8px] px-3.5 h-10 text-[12px] font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5 shrink-0" />
+              <span>Sort: {sortBy === 'recent' ? 'Recent' : 'Name'}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -220,11 +245,11 @@ export const ProjectHubView: React.FC = () => {
               return (
                 <div
                   key={proj.id}
-                  className="liquid-glass rounded-[22px] overflow-hidden group hover:border-white/25 transition flex flex-col"
+                  className="vercel-card rounded-[12px] overflow-hidden group hover:border-white/[0.26] transition flex flex-col"
                 >
                   <button
                     onClick={() => openSavedProject(proj.id)}
-                    className="relative h-44 w-full bg-[#09090B] overflow-hidden text-left"
+                    className="relative h-40 w-full bg-[#050505] border-b border-white/[0.08] overflow-hidden text-left"
                   >
                     {proj.thumbnail ? (
                       <img
@@ -233,19 +258,19 @@ export const ProjectHubView: React.FC = () => {
                         className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-white/25">
-                        <Film className="w-8 h-8" />
+                      <div className="w-full h-full flex items-center justify-center text-white/20">
+                        <Film className="w-7 h-7" />
                       </div>
                     )}
-                    <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/15 backdrop-blur-md text-[10.5px] font-medium text-[#F5F5F7] tabular-timecode">
+                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-[6px] bg-black/85 border border-white/15 font-mono text-[10px] text-white tabular-timecode">
                       {proj.aspectRatio}
                     </div>
-                    <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/75 border border-white/15 backdrop-blur-md text-[10.5px] font-mono text-[#F5F5F7] tabular-timecode">
+                    <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded-[6px] bg-black/85 border border-white/15 font-mono text-[10px] text-white tabular-timecode">
                       {formatShortSec(proj.durationSec)}
                     </div>
                   </button>
 
-                  <div className="p-4 space-y-2.5">
+                  <div className="p-4 space-y-3">
                     {isEditing ? (
                       <form
                         onSubmit={(e) => {
@@ -259,12 +284,12 @@ export const ProjectHubView: React.FC = () => {
                           autoFocus
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
-                          className="flex-1 min-w-0 rounded-xl bg-black/50 border border-white/30 px-2.5 py-1.5 text-[13px] text-white outline-none"
+                          className="flex-1 min-w-0 rounded-[8px] bg-black border border-white/30 px-2.5 py-1.5 text-[13px] text-white outline-none"
                         />
                         <button
                           type="submit"
                           aria-label="Save name"
-                          className="w-9 h-9 rounded-full studio-btn-primary flex items-center justify-center shrink-0"
+                          className="w-8 h-8 rounded-[8px] studio-btn-primary flex items-center justify-center shrink-0"
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>
@@ -274,21 +299,21 @@ export const ProjectHubView: React.FC = () => {
                         onClick={() => openSavedProject(proj.id)}
                         className="w-full min-w-0 text-left flex flex-col"
                       >
-                        <div className="text-[14px] font-semibold text-[#F5F5F7] truncate">
+                        <div className="text-[14px] font-semibold text-white truncate">
                           {proj.name}
                         </div>
-                        <div className="text-[11.5px] text-[#A8A5A0] truncate mt-0.5">
-                          {proj.updatedAt} • {proj.aiSummary}
+                        <div className="font-mono text-[11px] text-[#888888] truncate mt-0.5">
+                          {proj.updatedAt} · {proj.aiSummary}
                         </div>
                       </button>
                     )}
 
-                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-white/[0.07]">
                       <button
                         onClick={() => openSavedProject(proj.id)}
-                        className="liquid-pill rounded-full px-3 min-h-[34px] text-[11.5px] font-medium text-[#F5F5F7] hover:bg-white/15 whitespace-nowrap"
+                        className="vercel-btn-secondary rounded-[7px] px-3 h-8 text-[11.5px] font-medium whitespace-nowrap"
                       >
-                        Open
+                        Open Studio
                       </button>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -299,7 +324,7 @@ export const ProjectHubView: React.FC = () => {
                           }}
                           title="Rename Project"
                           aria-label={`Rename ${proj.name}`}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-[#A8A5A0] hover:text-white hover:bg-white/10 transition"
+                          className="w-8 h-8 rounded-[7px] flex items-center justify-center text-[#888888] hover:text-white hover:bg-white/10 transition"
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
@@ -307,7 +332,7 @@ export const ProjectHubView: React.FC = () => {
                           onClick={() => duplicateSavedProject(proj.id)}
                           title="Duplicate Project"
                           aria-label={`Duplicate ${proj.name}`}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-[#A8A5A0] hover:text-white hover:bg-white/10 transition"
+                          className="w-8 h-8 rounded-[7px] flex items-center justify-center text-[#888888] hover:text-white hover:bg-white/10 transition"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -315,7 +340,7 @@ export const ProjectHubView: React.FC = () => {
                           onClick={() => deleteSavedProject(proj.id)}
                           title="Delete Project"
                           aria-label={`Delete ${proj.name}`}
-                          className="w-9 h-9 rounded-full flex items-center justify-center text-[#A8A5A0] hover:text-rose-400 hover:bg-white/10 transition"
+                          className="w-8 h-8 rounded-[7px] flex items-center justify-center text-[#888888] hover:text-white hover:bg-white/10 transition"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -328,44 +353,31 @@ export const ProjectHubView: React.FC = () => {
           </div>
         </section>
 
-        {/* Persistent Saved Creator Styles Vault */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[17px] font-semibold text-[#F5F5F7] flex items-center gap-2">
-              <FrameMatchIcon className="w-4 h-4 text-[#D6D3CD] shrink-0" />
-              <span>Saved Reference Styles ({styleVault.length})</span>
-            </h2>
-          </div>
+        {/* Saved Reference Styles */}
+        <section className="space-y-3">
+          <h2 className="text-[15px] font-semibold text-white flex items-center gap-2">
+            <FrameMatchIcon className="w-4 h-4 text-[#A1A1A1] shrink-0" />
+            <span>Reference Styles ({styleVault.length})</span>
+          </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {styleVault.map((dna) => (
               <div
                 key={dna.id}
-                className="liquid-glass rounded-[22px] p-4 flex flex-col justify-between gap-3.5"
+                className="vercel-card rounded-[12px] p-4 flex flex-col justify-between gap-3"
               >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[13.5px] font-semibold text-[#F5F5F7] truncate">
-                      {dna.name}
-                    </span>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {dna.color.paletteHex.map((hex, idx) => (
-                        <span
-                          key={idx}
-                          className="w-2.5 h-2.5 rounded-full border border-white/25"
-                          style={{ backgroundColor: hex }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                  <p className="text-[11.5px] text-[#A8A5A0] line-clamp-3 leading-relaxed">
+                <div className="space-y-1.5">
+                  <span className="text-[13.5px] font-semibold text-white truncate block">
+                    {dna.name}
+                  </span>
+                  <p className="text-[11.5px] text-[#888888] line-clamp-3 leading-relaxed">
                     {dna.summary}
                   </p>
                 </div>
 
                 <button
                   onClick={() => loadVaultPresetAsActive(dna)}
-                  className="w-full min-h-[40px] rounded-full m3-tonal-pill text-[12px] font-semibold whitespace-nowrap px-3"
+                  className="w-full h-8 rounded-[7px] vercel-btn-secondary text-[11.5px] font-medium whitespace-nowrap px-3"
                 >
                   Apply in Studio
                 </button>
@@ -374,11 +386,14 @@ export const ProjectHubView: React.FC = () => {
           </div>
         </section>
 
-        {/* Persistent Media Vault */}
+        {/* Media Vault (Videos + Uploaded Images) */}
         <section className="space-y-3 pb-8">
-          <h2 className="text-[15px] font-semibold text-[#F5F5F7] flex items-center gap-2">
-            <FilmstripIcon className="w-4 h-4 text-[#D6D3CD] shrink-0" />
-            <span>Media Vault ({vaultVideos.length} Clips)</span>
+          <h2 className="text-[15px] font-semibold text-white flex items-center gap-2">
+            <FilmstripIcon className="w-4 h-4 text-[#A1A1A1] shrink-0" />
+            <span>
+              Media Vault ({vaultVideos.length} Videos
+              {vaultImages.length > 0 ? ` · ${vaultImages.length} Bilder` : ''})
+            </span>
           </h2>
           <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
             {vaultVideos.map((vid) => (
@@ -391,9 +406,9 @@ export const ProjectHubView: React.FC = () => {
                     vid.height > vid.width ? '9:16' : '16:9'
                   )
                 }
-                className="w-48 shrink-0 liquid-glass rounded-2xl overflow-hidden text-left group hover:border-white/30 transition"
+                className="w-48 shrink-0 vercel-card rounded-[10px] overflow-hidden text-left group hover:border-white/30 transition"
               >
-                <div className="h-24 bg-[#09090B] relative">
+                <div className="h-24 bg-[#050505] relative border-b border-white/[0.06]">
                   {vid.thumbnails[0] && (
                     <img
                       src={vid.thumbnails[0]}
@@ -401,14 +416,44 @@ export const ProjectHubView: React.FC = () => {
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition"
                     />
                   )}
-                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 text-[9.5px] font-mono text-white tabular-timecode">
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 font-mono text-[9.5px] text-white tabular-timecode">
                     {formatShortSec(vid.duration)}
                   </span>
                 </div>
                 <div className="p-2.5">
-                  <div className="text-[12px] font-medium text-[#F5F5F7] truncate">{vid.name}</div>
-                  <div className="text-[10.5px] text-[#A8A5A0]">
+                  <div className="text-[12px] font-medium text-white truncate">{vid.name}</div>
+                  <div className="font-mono text-[10px] text-[#888888]">
                     {vid.height > vid.width ? '9:16 Vertical' : '16:9 Widescreen'}
+                  </div>
+                </div>
+              </button>
+            ))}
+            {vaultImages.map((img) => (
+              <button
+                key={img.id}
+                onClick={() => {
+                  setAiSheetOpen(true);
+                  setRoute('studio');
+                }}
+                className="w-44 shrink-0 vercel-card rounded-[10px] overflow-hidden text-left group hover:border-white/30 transition"
+              >
+                <div className="h-24 bg-[#050505] relative border-b border-white/[0.06]">
+                  {(img.thumbnails[0] || img.objectUrl) && (
+                    <img
+                      src={img.thumbnails[0] || img.objectUrl}
+                      alt={img.name}
+                      className="w-full h-full object-contain"
+                    />
+                  )}
+                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/85 font-mono text-[9.5px] text-white inline-flex items-center gap-1">
+                    <ImageIcon className="w-2.5 h-2.5" />
+                    <span>IMG</span>
+                  </span>
+                </div>
+                <div className="p-2.5">
+                  <div className="text-[12px] font-medium text-white truncate">{img.name}</div>
+                  <div className="font-mono text-[10px] text-[#888888]">
+                    {img.width}×{img.height}
                   </div>
                 </div>
               </button>

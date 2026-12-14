@@ -5,22 +5,29 @@ export default {
     extend: {
       fontFamily: {
         sans: [
+          'Geist',
+          'Inter',
           '-apple-system',
           'BlinkMacSystemFont',
           '"SF Pro Display"',
-          '"SF Pro Text"',
-          'Inter',
           'system-ui',
           'sans-serif',
         ],
-        mono: ['"SF Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
+        mono: [
+          '"Geist Mono"',
+          '"SF Mono"',
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'monospace',
+        ],
       },
       colors: {
-        obsidian: '#060608',
+        obsidian: '#000000',
       },
       borderRadius: {
-        squircle: '22px',
-        'squircle-lg': '26px',
+        squircle: '14px',
+        'squircle-lg': '16px',
       },
     },
   },

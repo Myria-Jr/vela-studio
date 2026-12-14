@@ -1,6 +1,7 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  AlertCircle,
   AudioLines,
   Captions,
   Check,
@@ -13,18 +14,21 @@ import {
   Move,
   Palette,
   ScanLine,
-  Send,
   Upload,
   X,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
 import { formatShortSec } from '../../utils/timecode';
 import { ApertureIcon, FrameMatchIcon } from '../ui/StudioIcons';
+import { AttachmentChip } from './AttachmentChip';
+import { ChatComposer } from './ChatComposer';
+import { CutPlanCard } from './CutPlanCard';
+import { RenderJobPanel } from './RenderJobPanel';
 
 const CREATOR_RECIPES = [
   {
     label: 'TikTok Viral Commentary',
-    badge: 'EntenKönig Style',
+    badge: '0.08s Breath · Pop Subs',
     prompt:
       'Apply TikTok viral commentary style (EntenKonig): aggressive 0.08s silence removal, snappy 1.35s cuts, 112% alternating emphasis zoom pushes, center-bottom pop captions, and pop SFX topic switches',
   },
@@ -42,7 +46,7 @@ const CREATOR_RECIPES = [
   },
   {
     label: 'Clean Creator Vlog',
-    badge: 'Warm Stone',
+    badge: 'Editorial · Ducked Score',
     prompt:
       'Apply Clean Creator Vlog style: natural human 2.4s pacing, Warm Stone film grade, minimal lowercase subtitles, and ducked ambient score',
   },
@@ -63,6 +67,10 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   const isAiExecuting = useEditorStore((s) => s.isAiExecuting);
   const liveChecklist = useEditorStore((s) => s.liveChecklist);
   const runAiDirectorPrompt = useEditorStore((s) => s.runAiDirectorPrompt);
+  const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
+  const cutPlansById = useEditorStore((s) => s.cutPlansById);
+  const geminiConfig = useEditorStore((s) => s.geminiConfig);
+  const setApiModalOpen = useEditorStore((s) => s.setApiModalOpen);
 
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
   const referenceAssetId = useEditorStore((s) => s.referenceAssetId);
@@ -82,12 +90,16 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   const saveActiveStyleDnaToVault = useEditorStore((s) => s.saveActiveStyleDnaToVault);
   const setPrimaryRawVideo = useEditorStore((s) => s.setPrimaryRawVideo);
 
-  const [promptInput, setPromptInput] = useState('');
   const [expandedEdl, setExpandedEdl] = useState<Record<string, boolean>>({});
   const [savedToast, setSavedToast] = useState(false);
 
   const rawUploadRef = useRef<HTMLInputElement>(null);
   const refUploadRef = useRef<HTMLInputElement>(null);
+  const scrollEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [aiMessages.length, isAiExecuting]);
 
   const videoAssets = mediaAssets.filter((a) => a.kind === 'video');
   const refAsset = videoAssets.find((a) => a.id === referenceAssetId) || videoAssets[1];
@@ -103,33 +115,33 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
     }
   };
 
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    if (!promptInput.trim() || isAiExecuting) return;
-    const cmd = promptInput;
-    setPromptInput('');
-    await runAiDirectorPrompt(cmd);
+  const handleSheetDrop = async (e: React.DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer.files?.length) {
+      setAiSubMode('prompt');
+      await addChatAttachments(e.dataTransfer.files);
+    }
   };
 
-  // Fixed mobile sheet stays cleanly anchored to bottom viewport (since :where() keeps Tailwind fixed precedence)
   const containerClass =
     variant === 'desktop-side'
-      ? 'liquid-glass-elevated w-[372px] xl:w-[404px] h-full rounded-[26px] flex flex-col overflow-hidden shrink-0'
-      : 'liquid-glass-elevated fixed inset-x-0 bottom-0 top-auto z-50 h-[82dvh] rounded-t-[28px] flex flex-col overflow-hidden';
+      ? 'liquid-glass-elevated w-[388px] xl:w-[418px] h-full rounded-[14px] flex flex-col overflow-hidden shrink-0'
+      : 'liquid-glass-elevated fixed inset-x-0 bottom-0 top-auto z-50 h-[84dvh] rounded-t-[18px] flex flex-col overflow-hidden';
 
   const motionProps =
     variant === 'desktop-side'
       ? {
-          initial: { x: 24, opacity: 0 },
+          initial: { x: 20, opacity: 0 },
           animate: { x: 0, opacity: 1 },
-          exit: { x: 24, opacity: 0 },
-          transition: { type: 'spring' as const, stiffness: 360, damping: 32 },
+          exit: { x: 20, opacity: 0 },
+          transition: { type: 'spring' as const, stiffness: 380, damping: 34 },
         }
       : {
           initial: { y: '100%' },
           animate: { y: 0 },
           exit: { y: '100%' },
-          transition: { type: 'spring' as const, stiffness: 340, damping: 32 },
+          transition: { type: 'spring' as const, stiffness: 360, damping: 34 },
           drag: 'y' as const,
           dragConstraints: { top: 0, bottom: 320 },
           dragElastic: 0.16,
@@ -139,7 +151,15 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
         };
 
   return (
-    <motion.aside {...motionProps} className={containerClass}>
+    <motion.aside
+      {...motionProps}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      onDrop={handleSheetDrop}
+      className={containerClass}
+    >
       {variant === 'mobile-sheet' && (
         <div className="pt-2.5 pb-1 flex justify-center shrink-0">
           <div className="w-10 h-1 rounded-full bg-white/25" />
@@ -147,50 +167,63 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
       )}
 
       {/* Header */}
-      <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-white/[0.08] border border-white/[0.14] flex items-center justify-center shrink-0">
-            <ApertureIcon className="w-4 h-4 text-[#F5F5F7]" />
+      <div className="px-3.5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0 bg-[#050505]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-[8px] bg-white/[0.06] border border-white/[0.12] flex items-center justify-center shrink-0">
+            <ApertureIcon className="w-4 h-4 text-[#EDEDED]" />
           </div>
           <div className="min-w-0">
-            <div className="text-[14px] font-semibold text-[#F5F5F7] tracking-tight truncate">
-              Studio Director
+            <div className="text-[13.5px] font-semibold text-[#EDEDED] tracking-tight truncate">
+              Schnitt-Bridge · Director
             </div>
-            <div className="text-[10.5px] text-[#A8A5A0] truncate">
-              Creator Styles &amp; Reference Matching
-            </div>
+            <button
+              type="button"
+              onClick={() => setApiModalOpen(true)}
+              className="font-mono text-[10px] text-[#888888] hover:text-white flex items-center gap-1.5 truncate transition"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  geminiConfig.connected ? 'bg-emerald-400' : 'bg-white/50'
+                }`}
+              />
+              <span className="truncate">
+                {geminiConfig.connected
+                  ? `${geminiConfig.model} · FFmpeg`
+                  : 'Local Engine · Gemini Key verbinden'}
+              </span>
+            </button>
           </div>
         </div>
 
         <button
           onClick={onClose}
           aria-label="Close Studio Director"
-          className="w-11 h-11 rounded-full bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white/80 hover:text-white transition shrink-0"
+          className="w-9 h-9 rounded-[8px] vercel-btn-secondary flex items-center justify-center text-[#A1A1A1] hover:text-white transition shrink-0"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Mode Switch Tabs */}
-      <div className="px-4 pt-3 shrink-0">
-        <div className="liquid-glass rounded-full p-1 grid grid-cols-2 gap-1">
+      <div className="px-3.5 pt-2.5 shrink-0">
+        <div className="rounded-[10px] bg-[#050505] border border-white/[0.10] p-1 grid grid-cols-2 gap-1">
           <button
             onClick={() => setAiSubMode('prompt')}
-            className={`min-h-[38px] rounded-full text-[12px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[34px] rounded-[7px] text-[12px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               aiSubMode === 'prompt'
-                ? 'studio-btn-primary shadow-sm'
-                : 'text-[#A8A5A0] hover:text-white'
+                ? 'studio-btn-primary font-semibold'
+                : 'text-[#888888] hover:text-white'
             }`}
           >
             <ApertureIcon className="w-3.5 h-3.5 shrink-0" />
-            <span>Direct Your Edit</span>
+            <span>Schnitt-Chat</span>
           </button>
           <button
             onClick={() => setAiSubMode('style-dna')}
-            className={`min-h-[38px] rounded-full text-[12px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
+            className={`min-h-[34px] rounded-[7px] text-[12px] font-medium flex items-center justify-center gap-1.5 whitespace-nowrap transition ${
               aiSubMode === 'style-dna'
-                ? 'studio-btn-primary shadow-sm'
-                : 'text-[#A8A5A0] hover:text-white'
+                ? 'studio-btn-primary font-semibold'
+                : 'text-[#888888] hover:text-white'
             }`}
           >
             <FrameMatchIcon className="w-3.5 h-3.5 shrink-0" />
@@ -202,11 +235,11 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
       {/* Body */}
       {aiSubMode === 'prompt' ? (
         <div className="flex-1 min-h-0 flex flex-col">
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3">
             {/* One-Tap Creator Editing Styles */}
             <div className="space-y-1.5">
-              <div className="text-[10px] uppercase tracking-[0.14em] text-[#A8A5A0] font-semibold">
-                One-Tap Creator Editing Styles
+              <div className="font-mono text-[10px] uppercase tracking-[0.10em] text-[#888888]">
+                Creator Presets
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {CREATOR_RECIPES.map((chip) => (
@@ -215,12 +248,14 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                     onClick={() => runAiDirectorPrompt(chip.prompt)}
                     disabled={isAiExecuting}
                     title={`Apply ${chip.label}`}
-                    className="liquid-pill rounded-2xl px-3 py-2 text-left hover:bg-white/[0.12] transition disabled:opacity-45 min-w-0"
+                    className="liquid-pill rounded-[10px] px-2.5 py-2 text-left transition disabled:opacity-45 min-w-0"
                   >
-                    <div className="text-[11.5px] font-semibold text-[#F5F5F7] truncate">
+                    <div className="text-[11.5px] font-medium text-[#EDEDED] truncate">
                       {chip.label}
                     </div>
-                    <div className="text-[10px] text-[#A8A5A0] truncate">{chip.badge}</div>
+                    <div className="font-mono text-[9.5px] text-[#888888] truncate">
+                      {chip.badge}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -228,76 +263,101 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
 
             {/* Conversation History */}
             <div className="space-y-2.5 pt-1">
-              {aiMessages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`rounded-2xl p-3 text-[12.5px] leading-relaxed ${
-                    msg.role === 'user'
-                      ? 'm3-tonal-pill ml-6 text-white'
-                      : 'bg-white/[0.04] border border-white/[0.08] mr-2 text-[#F5F5F7]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1 text-[10px] text-[#A8A5A0]">
-                    <span className="font-medium text-[#D6D3CD]">
-                      {msg.role === 'user' ? 'Director Note' : 'Studio Director'}
-                    </span>
-                    <span className="tabular-timecode">{msg.timestamp}</span>
-                  </div>
-                  <p>{msg.content}</p>
-
-                  {msg.checklist && msg.checklist.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-white/[0.07] space-y-1">
-                      {msg.checklist.map((step) => (
-                        <div
-                          key={step.id}
-                          className="flex items-center gap-1.5 text-[11px] text-[#D6D3CD]"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5 text-[#D6D3CD] shrink-0" />
-                          <span>{step.label}</span>
-                        </div>
-                      ))}
+              {aiMessages.map((msg) => {
+                const planEntry = msg.cutPlanId ? cutPlansById[msg.cutPlanId] : undefined;
+                return (
+                  <div
+                    key={msg.id}
+                    className={`rounded-[12px] p-3 text-[12.5px] leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-white/[0.07] border border-white/[0.15] ml-4 text-[#EDEDED]'
+                        : msg.isError
+                        ? 'bg-white/[0.04] border border-white/[0.22] mr-1 text-[#EDEDED]'
+                        : 'bg-[#0A0A0A] border border-white/[0.10] mr-1 text-[#EDEDED]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1 font-mono text-[10px] text-[#888888]">
+                      <span>{msg.role === 'user' ? 'DU' : 'VELA BRIDGE'}</span>
+                      <span className="tabular-timecode">{msg.timestamp}</span>
                     </div>
-                  )}
 
-                  {msg.edl && (
-                    <div className="mt-2 pt-2 border-t border-white/[0.07]">
-                      <button
-                        onClick={() =>
-                          setExpandedEdl((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
-                        }
-                        className="flex items-center gap-1 text-[10.5px] text-[#A8A5A0] hover:text-white transition"
-                      >
-                        <Code2 className="w-3 h-3" />
-                        <span>Inspect Edit Decision List</span>
-                        {expandedEdl[msg.id] ? (
-                          <ChevronDown className="w-3 h-3" />
-                        ) : (
-                          <ChevronRight className="w-3 h-3" />
-                        )}
-                      </button>
-                      {expandedEdl[msg.id] && (
-                        <pre className="mt-2 p-2.5 rounded-xl bg-black/55 border border-white/[0.07] text-[10px] font-mono text-[#D6D3CD] overflow-x-auto max-h-44">
-                          {JSON.stringify(msg.edl, null, 2)}
-                        </pre>
+                    {msg.attachments && msg.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {msg.attachments.map((att) => (
+                          <AttachmentChip key={att.assetId} item={att} compact />
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-start gap-2">
+                      {msg.isError && (
+                        <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
                       )}
+                      <p className="text-[#EDEDED] break-words">{msg.content}</p>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {msg.checklist && msg.checklist.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-white/[0.07] space-y-1">
+                        {msg.checklist.map((step) => (
+                          <div
+                            key={step.id}
+                            className="flex items-center gap-1.5 text-[11px] text-[#A1A1A1]"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-[#EDEDED] shrink-0" />
+                            <span>{step.label}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {planEntry && (
+                      <CutPlanCard
+                        plan={planEntry.plan}
+                        stats={planEntry.stats}
+                        engine={planEntry.engine}
+                      />
+                    )}
+
+                    {msg.edl && !planEntry && (
+                      <div className="mt-2 pt-2 border-t border-white/[0.07]">
+                        <button
+                          onClick={() =>
+                            setExpandedEdl((prev) => ({ ...prev, [msg.id]: !prev[msg.id] }))
+                          }
+                          className="flex items-center gap-1 font-mono text-[10.5px] text-[#888888] hover:text-white transition"
+                        >
+                          <Code2 className="w-3 h-3" />
+                          <span>Edit Decision List</span>
+                          {expandedEdl[msg.id] ? (
+                            <ChevronDown className="w-3 h-3" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3" />
+                          )}
+                        </button>
+                        {expandedEdl[msg.id] && (
+                          <pre className="mt-2 p-2.5 rounded-[8px] bg-black border border-white/[0.08] text-[10px] font-mono text-[#A1A1A1] overflow-x-auto max-h-44">
+                            {JSON.stringify(msg.edl, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
 
               {isAiExecuting && liveChecklist.length > 0 && (
-                <div className="rounded-2xl bg-white/[0.05] border border-white/[0.12] p-3 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-[#F5F5F7] flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F5F5F7]" />
-                    <span>Assembling sequence...</span>
+                <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.16] p-3 space-y-1.5">
+                  <div className="text-[11.5px] font-semibold text-white flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                    <span>Erstelle Schnittplan…</span>
                   </div>
                   {liveChecklist.map((step) => (
                     <div
                       key={step.id}
-                      className="flex items-center gap-2 text-[11px] text-[#D6D3CD]"
+                      className="flex items-center gap-2 text-[11px] text-[#A1A1A1]"
                     >
                       {step.status === 'done' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#D6D3CD] shrink-0" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                       ) : step.status === 'running' ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-white shrink-0" />
                       ) : (
@@ -308,43 +368,30 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                   ))}
                 </div>
               )}
+
+              <div ref={scrollEndRef} />
             </div>
           </div>
 
-          {/* Prompt Bar */}
-          <form
-            onSubmit={handleSubmit}
-            className="p-3 border-t border-white/[0.08] bg-black/25 shrink-0"
-          >
-            <div className="flex items-center gap-2">
-              <input
-                value={promptInput}
-                onChange={(e) => setPromptInput(e.target.value)}
-                placeholder="Direct timing, zooms, contrast, or captions..."
-                className="flex-1 min-w-0 min-h-[44px] rounded-full bg-white/[0.06] border border-white/[0.12] px-4 text-[12.5px] text-white placeholder:text-[#A8A5A0] outline-none focus:border-white/40"
-              />
-              <button
-                type="submit"
-                disabled={!promptInput.trim() || isAiExecuting}
-                aria-label="Apply Direction"
-                className="w-11 h-11 rounded-full studio-btn-primary glass-sheen flex items-center justify-center disabled:opacity-40 shrink-0"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            </div>
-          </form>
+          {/* Live FFmpeg Background Render Progress Card */}
+          <div className="px-3.5 pb-2 shrink-0 bg-[#050505]">
+            <RenderJobPanel />
+          </div>
+
+          {/* Multimodal File + Text Composer */}
+          <ChatComposer />
         </div>
       ) : (
         /* Match My Cut Tab */
-        <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5">
+        <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3.5">
           {/* Dual Media Slots */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] p-2.5 space-y-2 min-w-0">
-              <div className="flex items-center justify-between gap-1 text-[10.5px] text-[#A8A5A0]">
-                <span className="font-semibold text-[#F5F5F7] truncate">Reference Cut</span>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.10] p-2.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[10.5px] text-[#888888]">
+                <span className="font-semibold text-[#EDEDED] truncate">Reference Cut</span>
                 <button
                   onClick={() => refUploadRef.current?.click()}
-                  className="text-[#D6D3CD] hover:text-white underline text-[10px] shrink-0"
+                  className="text-[#A1A1A1] hover:text-white underline text-[10px] shrink-0"
                 >
                   Upload
                 </button>
@@ -356,12 +403,12 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                   onChange={(e) => handleUploadSlot(e.target.files, 'reference')}
                 />
               </div>
-              <div className="h-20 rounded-xl overflow-hidden bg-black/50 relative">
+              <div className="h-20 rounded-[8px] overflow-hidden bg-black border border-white/[0.08] relative">
                 {refAsset?.thumbnails[0] ? (
                   <img
                     src={refAsset.thumbnails[0]}
                     alt={refAsset.name}
-                    className="w-full h-full object-contain bg-[#070708]"
+                    className="w-full h-full object-contain bg-black"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-white/35">
@@ -369,7 +416,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                   </div>
                 )}
                 {refAsset && (
-                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono text-white tabular-timecode">
+                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-[9px] font-mono text-white tabular-timecode">
                     {formatShortSec(refAsset.duration)}
                   </span>
                 )}
@@ -378,22 +425,22 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 aria-label="Select Reference Video"
                 value={refAsset?.id || ''}
                 onChange={(e) => setReferenceAssetId(e.target.value)}
-                className="w-full rounded-lg bg-white/[0.06] border border-white/[0.1] px-2 py-1.5 text-[11px] text-white outline-none"
+                className="w-full rounded-[8px] bg-black border border-white/[0.12] px-2 py-1.5 text-[11px] text-white outline-none"
               >
                 {videoAssets.map((v) => (
-                  <option key={v.id} value={v.id} className="bg-[#161618]">
+                  <option key={v.id} value={v.id} className="bg-[#0A0A0A]">
                     {v.name}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div className="rounded-2xl bg-white/[0.04] border border-white/[0.09] p-2.5 space-y-2 min-w-0">
-              <div className="flex items-center justify-between gap-1 text-[10.5px] text-[#A8A5A0]">
-                <span className="font-semibold text-[#F5F5F7] truncate">Target Dailies</span>
+            <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.10] p-2.5 space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-1 text-[10.5px] text-[#888888]">
+                <span className="font-semibold text-[#EDEDED] truncate">Target Video</span>
                 <button
                   onClick={() => rawUploadRef.current?.click()}
-                  className="text-[#D6D3CD] hover:text-white underline text-[10px] shrink-0"
+                  className="text-[#A1A1A1] hover:text-white underline text-[10px] shrink-0"
                 >
                   Upload
                 </button>
@@ -405,12 +452,12 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                   onChange={(e) => handleUploadSlot(e.target.files, 'target')}
                 />
               </div>
-              <div className="h-20 rounded-xl overflow-hidden bg-black/50 relative">
+              <div className="h-20 rounded-[8px] overflow-hidden bg-black border border-white/[0.08] relative">
                 {targetAsset?.thumbnails[0] ? (
                   <img
                     src={targetAsset.thumbnails[0]}
                     alt={targetAsset.name}
-                    className="w-full h-full object-contain bg-[#070708]"
+                    className="w-full h-full object-contain bg-black"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-white/35">
@@ -418,7 +465,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                   </div>
                 )}
                 {targetAsset && (
-                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono text-white tabular-timecode">
+                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/85 text-[9px] font-mono text-white tabular-timecode">
                     {formatShortSec(targetAsset.duration)}
                   </span>
                 )}
@@ -427,10 +474,10 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 aria-label="Select Target Raw Video"
                 value={targetAsset?.id || ''}
                 onChange={(e) => setPrimaryRawVideo(e.target.value)}
-                className="w-full rounded-lg bg-white/[0.06] border border-white/[0.1] px-2 py-1.5 text-[11px] text-white outline-none"
+                className="w-full rounded-[8px] bg-black border border-white/[0.12] px-2 py-1.5 text-[11px] text-white outline-none"
               >
                 {videoAssets.map((v) => (
-                  <option key={v.id} value={v.id} className="bg-[#161618]">
+                  <option key={v.id} value={v.id} className="bg-[#0A0A0A]">
                     {v.name}
                   </option>
                 ))}
@@ -442,27 +489,27 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
           <button
             onClick={() => scanReferenceStyleDna()}
             disabled={isScanningDna}
-            className="w-full min-h-[44px] rounded-full m3-tonal-pill glass-sheen text-[12.5px] font-semibold flex items-center justify-center gap-2 transition hover:brightness-110"
+            className="w-full min-h-[42px] rounded-[10px] vercel-btn-secondary text-[12.5px] font-medium flex items-center justify-center gap-2 transition"
           >
-            <ScanLine className={`w-4 h-4 text-[#F5F5F7] ${isScanningDna ? 'animate-pulse' : ''}`} />
+            <ScanLine className={`w-4 h-4 text-white ${isScanningDna ? 'animate-pulse' : ''}`} />
             <span>
               {isScanningDna
-                ? `Inspecting Reference (${dnaScanProgress}%)`
+                ? `Analysiere Referenz (${dnaScanProgress}%)`
                 : activeStyleDna
-                  ? 'Re-Analyze Reference Cut'
-                  : 'Analyze Reference Cut'}
+                ? 'Referenz erneut analysieren'
+                : 'Referenz-Schnitt analysieren'}
             </span>
           </button>
 
           {isScanningDna && (
             <div className="space-y-1">
-              <div className="flex justify-between text-[10.5px] text-[#D6D3CD]">
+              <div className="flex justify-between text-[10.5px] text-[#A1A1A1]">
                 <span className="truncate">{dnaScanStage}</span>
                 <span className="font-mono tabular-timecode">{dnaScanProgress}%</span>
               </div>
               <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
                 <div
-                  className="h-full bg-[#F5F5F7] transition-all duration-200"
+                  className="h-full bg-white transition-all duration-200"
                   style={{ width: `${dnaScanProgress}%` }}
                 />
               </div>
@@ -471,13 +518,13 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
 
           {/* Extracted Reference Profile */}
           {activeStyleDna && (
-            <div className="rounded-2xl bg-white/[0.04] border border-white/[0.1] p-3.5 space-y-3">
+            <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.12] p-3.5 space-y-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-[13px] font-semibold text-[#F5F5F7] truncate">
+                  <div className="text-[13px] font-semibold text-[#EDEDED] truncate">
                     {activeStyleDna.name}
                   </div>
-                  <div className="text-[11px] text-[#A8A5A0]">{activeStyleDna.summary}</div>
+                  <div className="text-[11px] text-[#888888]">{activeStyleDna.summary}</div>
                 </div>
                 <button
                   onClick={() => {
@@ -485,9 +532,9 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                     setSavedToast(true);
                     setTimeout(() => setSavedToast(false), 1800);
                   }}
-                  className="liquid-pill rounded-full px-2.5 py-1 text-[10px] font-medium text-[#F5F5F7] shrink-0 whitespace-nowrap"
+                  className="vercel-btn-secondary rounded-[8px] px-2.5 py-1 text-[10.5px] font-medium text-[#EDEDED] shrink-0 whitespace-nowrap"
                 >
-                  {savedToast ? 'Saved ✓' : 'Save Style'}
+                  {savedToast ? 'Gespeichert ✓' : 'Speichern'}
                 </button>
               </div>
 
@@ -510,7 +557,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                     },
                     {
                       key: 'color',
-                      label: 'Creator Contrast & Look',
+                      label: 'Contrast & Look',
                       detail: activeStyleDna.color.lutId,
                       icon: Palette,
                       on: activeStyleDna.color.enabled,
@@ -536,22 +583,24 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                     <button
                       key={item.key}
                       onClick={() => toggleDnaDomain(item.key)}
-                      className={`w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left border transition ${
+                      className={`w-full rounded-[9px] px-3 py-2 flex items-center justify-between gap-2 text-left border transition ${
                         item.on
                           ? 'bg-white/[0.06] border-white/[0.16] text-white'
-                          : 'bg-white/[0.02] border-transparent text-white/40'
+                          : 'bg-transparent border-white/[0.05] text-white/40'
                       }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <Icon className="w-3.5 h-3.5 shrink-0 text-[#D6D3CD]" />
+                        <Icon className="w-3.5 h-3.5 shrink-0 text-[#EDEDED]" />
                         <div className="min-w-0">
                           <div className="text-[11.5px] font-medium truncate">{item.label}</div>
-                          <div className="text-[10px] text-[#A8A5A0] truncate">{item.detail}</div>
+                          <div className="font-mono text-[10px] text-[#888888] truncate">
+                            {item.detail}
+                          </div>
                         </div>
                       </div>
                       <span
                         className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
-                          item.on ? 'bg-[#F5F5F7] text-[#09090B]' : 'bg-white/10 text-transparent'
+                          item.on ? 'bg-white text-black' : 'bg-white/10 text-transparent'
                         }`}
                       >
                         <Check className="w-3 h-3 stroke-[3]" />
@@ -563,9 +612,9 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
 
               {/* Blend Intensity */}
               <div className="space-y-1.5 pt-1">
-                <div className="flex justify-between text-[11px] text-[#D6D3CD]">
-                  <span>Blend: Subtle</span>
-                  <span className="font-mono font-semibold text-[#F5F5F7] tabular-timecode">
+                <div className="flex justify-between text-[11px] text-[#A1A1A1]">
+                  <span>Subtle</span>
+                  <span className="font-mono font-semibold text-white tabular-timecode">
                     {Math.round(matchIntensity * 100)}%
                   </span>
                   <span>1:1 Match</span>
@@ -583,10 +632,10 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
 
               <button
                 onClick={applyActiveStyleDna}
-                className="w-full min-h-[46px] rounded-full studio-btn-primary glass-sheen text-[13px] font-semibold flex items-center justify-center gap-2"
+                className="w-full min-h-[42px] rounded-[10px] studio-btn-primary text-[12.5px] font-semibold flex items-center justify-center gap-2"
               >
                 <FrameMatchIcon className="w-4 h-4 shrink-0" />
-                <span>Apply Reference Style</span>
+                <span>Stil auf Video anwenden</span>
               </button>
             </div>
           )}

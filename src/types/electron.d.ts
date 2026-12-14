@@ -4,6 +4,14 @@ export interface VelaDesktopMediaResult {
   bytes: Uint8Array;
 }
 
+export interface VelaDesktopFfmpegPayload {
+  jobId: string;
+  args: string[];
+  files: Array<{ path: string; bytes: Uint8Array }>;
+  outputName: string;
+  totalDuration: number;
+}
+
 export interface VelaDesktopApi {
   isDesktop: boolean;
   platform: string;
@@ -17,6 +25,11 @@ export interface VelaDesktopApi {
   storage: {
     readJson: <T>(key: string) => Promise<T | null>;
     writeJson: (key: string, data: unknown) => Promise<boolean>;
+  };
+  ffmpeg?: {
+    run: (payload: VelaDesktopFfmpegPayload) => Promise<Uint8Array>;
+    cancel: (jobId: string) => Promise<boolean>;
+    onProgress: (cb: (evt: { jobId: string; progress: number }) => void) => () => void;
   };
 }
 

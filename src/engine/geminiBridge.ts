@@ -11,7 +11,7 @@ import {
 } from '../types/edl';
 import { encodeDemoAssetToFile } from './demoMedia';
 
-function extractTextFromInteraction(interaction: unknown): string {
+export function extractTextFromInteraction(interaction: unknown): string {
   const obj = interaction as {
     output_text?: string | null;
     steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
@@ -33,7 +33,7 @@ function extractTextFromInteraction(interaction: unknown): string {
   return '';
 }
 
-async function fileToBase64(file: File): Promise<string> {
+export async function fileToBase64(file: File | Blob): Promise<string> {
   const buf = await file.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let binary = '';
@@ -44,7 +44,7 @@ async function fileToBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
-async function prepareVideoInputBlock(
+export async function prepareVideoInputBlock(
   ai: GoogleGenAI,
   asset: MediaAsset,
   onProgress?: (pct: number, stage: string) => void

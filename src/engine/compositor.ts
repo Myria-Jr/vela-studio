@@ -1,5 +1,10 @@
 import { DEFAULT_COLOR_GRADE } from '../constants/presets';
 import {
+  DEFAULT_ANIM_DURATION,
+  overlayAnimState,
+  overlayBox,
+} from '../bridge/overlayGeometry';
+import {
   AspectRatio,
   EasingType,
   HeadlineBadge,
@@ -21,6 +26,35 @@ export interface ContentRect {
 }
 
 const videoElementCache = new Map<string, HTMLVideoElement>();
+const imageElementCache = new Map<string, HTMLImageElement>();
+
+export function getOrCreateImageElement(asset: MediaAsset): HTMLImageElement | null {
+  const src = asset.objectUrl || asset.thumbnails[0];
+  if (!src) return null;
+  let el = imageElementCache.get(asset.id);
+  if (!el) {
+    el = new Image();
+    el.decoding = 'async';
+    el.src = src;
+    imageElementCache.set(asset.id, el);
+  }
+  return el;
+}
+
+export function evictCachedMediaElement(assetId: string): void {
+  const vid = videoElementCache.get(assetId);
+  if (vid) {
+    try {
+      vid.pause();
+      vid.removeAttribute('src');
+      vid.load();
+    } catch {
+      // Ignore
+    }
+    videoElementCache.delete(assetId);
+  }
+  imageElementCache.delete(assetId);
+}
 
 export function getOrCreateVideoElement(asset: MediaAsset): HTMLVideoElement | null {
   if (!asset.objectUrl) return null;
@@ -232,6 +266,41 @@ function syncAndDrawVideoElement(
   };
 }
 
+function drawImageAsset(
+  ctx: CanvasRenderingContext2D,
+  asset: MediaAsset,
+  w: number,
+  h: number,
+  coverBox = false
+): ContentRect {
+  const img = getOrCreateImageElement(asset);
+  if (!img || !img.complete || img.naturalWidth === 0) {
+    ctx.fillStyle = '#0A0A0A';
+    ctx.fillRect(0, 0, w, h);
+    return { x: 0, y: 0, w, h };
+  }
+  const iw = img.naturalWidth || asset.width || w;
+  const ih = img.naturalHeight || asset.height || h;
+  const rect = computeMediaPlacement(
+    iw,
+    ih,
+    w,
+    h,
+    coverBox ? { fillMode: 'fill', focusX: 0, focusY: 0 } : undefined
+  );
+  if (!coverBox) {
+    ctx.fillStyle = '#070708';
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+  return {
+    x: Math.max(0, rect.x),
+    y: Math.max(0, rect.y),
+    w: Math.min(w, rect.w),
+    h: Math.min(h, rect.h),
+  };
+}
+
 function drawAssetFrame(
   ctx: CanvasRenderingContext2D,
   asset: MediaAsset,
@@ -240,8 +309,12 @@ function drawAssetFrame(
   h: number,
   isPlaying: boolean,
   speedMultiplier = 1,
-  reframe?: ReframeSettings
+  reframe?: ReframeSettings,
+  coverBox = false
 ): ContentRect {
+  if (asset.kind === 'image') {
+    return drawImageAsset(ctx, asset, w, h, coverBox);
+  }
   if (asset.sourceType === 'procedural-demo') {
     const rect = computeMediaPlacement(asset.width || w, asset.height || h, w, h, reframe);
     ctx.save();
@@ -281,6 +354,13 @@ export async function seekAssetsForTimestamp(
     if (!clip.assetId) continue;
     const asset = assets.find((a) => a.id === clip.assetId);
     if (!asset || asset.sourceType === 'procedural-demo') continue;
+    if (asset.kind === 'image') {
+      const img = getOrCreateImageElement(asset);
+      if (img && !img.complete) {
+        seeks.push(img.decode().catch(() => {}));
+      }
+      continue;
+    }
     const vid = getOrCreateVideoElement(asset);
     if (!vid) continue;
     if (!vid.paused) vid.pause();
@@ -472,7 +552,7 @@ export function renderTimelineFrame(
     ctx.fillText('Vela Studio • Add or select media', w / 2, h / 2);
   }
 
-  // Composite Overlay / B-Roll track
+  // Composite Overlay / B-Roll & Image Overlays track (matches FFmpeg render geometry & curves)
   if (overlayTrack && !overlayTrack.hidden) {
     const activeOverlays = overlayTrack.clips.filter(
       (c) => playheadTime >= c.startTime && playheadTime < c.startTime + c.duration
@@ -482,22 +562,86 @@ export function renderTimelineFrame(
       if (!ovAsset) continue;
       const localT = playheadTime - ov.startTime;
       const ovSourceT = mapClipTimeToSourceTime(ov, localT);
-      const ovScale = evaluateKeyframedValue(ov.keyframes, 'scale', localT, ov.transform.scale);
-      const ovX = evaluateKeyframedValue(ov.keyframes, 'x', localT, ov.transform.x);
-      const ovY = evaluateKeyframedValue(ov.keyframes, 'y', localT, ov.transform.y);
-      const ovOp = evaluateKeyframedValue(ov.keyframes, 'opacity', localT, ov.transform.opacity);
 
-      ctx.save();
-      ctx.globalAlpha = ovOp;
-      const pipW = w * ovScale;
-      const pipH = h * ovScale;
-      const px = (w - pipW) / 2 + ovX;
-      const py = (h - pipH) / 2 + ovY;
-      roundRectPath(ctx, px, py, pipW, pipH, ov.transform.borderRadius || 20);
-      ctx.clip();
-      ctx.translate(px, py);
-      drawAssetFrame(ctx, ovAsset, ovSourceT, pipW, pipH, isPlaying, 1);
-      ctx.restore();
+      if (ov.overlayLayout || ovAsset.kind === 'image') {
+        const layout = ov.overlayLayout || 'pip-top-right';
+        const baseBox = overlayBox(
+          layout,
+          activeContentRect.w || w,
+          activeContentRect.h || h,
+          ovAsset.width || w,
+          ovAsset.height || h
+        );
+        const boxX = activeContentRect.x + baseBox.x;
+        const boxY = activeContentRect.y + baseBox.y;
+        const anim = overlayAnimState(
+          ov.animationIn || 'fade',
+          ov.animationOut || 'fade',
+          localT,
+          ov.duration,
+          ov.animationDuration ?? DEFAULT_ANIM_DURATION,
+          Boolean(ov.kenBurns)
+        );
+        const userOp = evaluateKeyframedValue(ov.keyframes, 'opacity', localT, ov.transform.opacity);
+        const radius = layout === 'fullscreen' ? 0 : ov.transform.borderRadius || 16;
+        const cx = boxX + baseBox.w / 2 + anim.dx * (activeContentRect.w || w) + ov.transform.x;
+        const cy = boxY + baseBox.h / 2 + anim.dy * (activeContentRect.h || h) + ov.transform.y;
+
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, userOp * anim.alpha));
+        ctx.translate(cx, cy);
+        ctx.scale(anim.scale, anim.scale);
+        ctx.translate(-baseBox.w / 2, -baseBox.h / 2);
+
+        if (layout !== 'fullscreen') {
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+          ctx.shadowBlur = 24;
+          ctx.shadowOffsetY = 8;
+          ctx.fillStyle = '#0A0A0A';
+          roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+        }
+
+        roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);
+        ctx.clip();
+        drawAssetFrame(
+          ctx,
+          ovAsset,
+          ovSourceT,
+          baseBox.w,
+          baseBox.h,
+          isPlaying,
+          1,
+          { fillMode: 'fill', focusX: 0, focusY: 0 },
+          true
+        );
+
+        if (layout !== 'fullscreen') {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+          ctx.lineWidth = Math.max(1.5, Math.round(Math.min(w, h) / 480));
+          roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        const ovScale = evaluateKeyframedValue(ov.keyframes, 'scale', localT, ov.transform.scale);
+        const ovX = evaluateKeyframedValue(ov.keyframes, 'x', localT, ov.transform.x);
+        const ovY = evaluateKeyframedValue(ov.keyframes, 'y', localT, ov.transform.y);
+        const ovOp = evaluateKeyframedValue(ov.keyframes, 'opacity', localT, ov.transform.opacity);
+
+        ctx.save();
+        ctx.globalAlpha = ovOp;
+        const pipW = w * ovScale;
+        const pipH = h * ovScale;
+        const px = (w - pipW) / 2 + ovX;
+        const py = (h - pipH) / 2 + ovY;
+        roundRectPath(ctx, px, py, pipW, pipH, ov.transform.borderRadius || 16);
+        ctx.clip();
+        ctx.translate(px, py);
+        drawAssetFrame(ctx, ovAsset, ovSourceT, pipW, pipH, isPlaying, 1);
+        ctx.restore();
+      }
     }
   }
 

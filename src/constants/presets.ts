@@ -1,4 +1,4 @@
-import {
+import type {
   AspectRatio,
   CaptionStyle,
   ColorGradeParams,
@@ -6,7 +6,7 @@ import {
   SpeedCurve,
   TransitionType,
 } from '../types/editor';
-import { StyleDNABlueprint } from '../types/edl';
+import type { StyleDNABlueprint } from '../types/edl';
 
 export const DEFAULT_COLOR_GRADE: ColorGradeParams = {
   exposure: 0,

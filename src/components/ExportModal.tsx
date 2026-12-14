@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Download, FileJson, Loader2, X } from 'lucide-react';
+import { CheckCircle2, Cpu, Download, FileJson, Loader2, X, Zap } from 'lucide-react';
 import { ASPECT_RATIO_DIMENSIONS } from '../constants/presets';
 import { ExportProgress, exportTimelineToMp4, getTimelineDuration } from '../engine/exporter';
 import { useEditorStore } from '../store/useEditorStore';
+import { RenderJobPanel } from './studio/RenderJobPanel';
 import { FilmstripIcon } from './ui/StudioIcons';
 
 export const ExportModal: React.FC = () => {
@@ -15,12 +16,17 @@ export const ExportModal: React.FC = () => {
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
   const masterVolume = useEditorStore((s) => s.masterVolume);
   const lastAppliedEdl = useEditorStore((s) => s.lastAppliedEdl);
+  const activeCutPlan = useEditorStore((s) => s.activeCutPlan);
   const headlineBadge = useEditorStore((s) => s.headlineBadge);
   const reframe = useEditorStore((s) => s.reframe);
   const audioClarityEnabled = useEditorStore((s) => s.audioClarityEnabled);
   const autoDuckingEnabled = useEditorStore((s) => s.autoDuckingEnabled);
+  const renderJob = useEditorStore((s) => s.renderJob);
+  const startFfmpegRender = useEditorStore((s) => s.startFfmpegRender);
 
-  const [quality, setQuality] = useState<'1080p' | '720p'>('720p');
+  const [engineMode, setEngineMode] = useState<'ffmpeg' | 'webcodecs'>('ffmpeg');
+  const [quality, setQuality] = useState<'1080p' | '720p'>('1080p');
+  const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [resultUrl, setResultUrl] = useState<{ url: string; filename: string; blob: Blob } | null>(
@@ -32,8 +38,14 @@ export const ExportModal: React.FC = () => {
 
   const dims = ASPECT_RATIO_DIMENSIONS[aspectRatio];
   const duration = getTimelineDuration(tracks);
+  const isFfmpegBusy = renderJob.status === 'loading' || renderJob.status === 'rendering';
 
   const handleStartRender = async () => {
+    if (engineMode === 'ffmpeg') {
+      await startFfmpegRender({ resolution: quality, fps, autoDownload: true });
+      return;
+    }
+
     setRendering(true);
     setResultUrl(null);
     setSavedPath(null);
@@ -86,11 +98,12 @@ export const ExportModal: React.FC = () => {
       projectName,
       aspectRatio,
       exportedAt: new Date().toISOString(),
+      activeCutPlan,
       lastAppliedEdl,
       tracks,
     };
     const jsonText = JSON.stringify(payload, null, 2);
-    const filename = `${projectName.toLowerCase().replace(/\s+/g, '-')}.vela-edl.json`;
+    const filename = `${projectName.toLowerCase().replace(/\s+/g, '-')}.vela-plan.json`;
     if (window.velaDesktop?.isDesktop) {
       await window.velaDesktop.saveFileDialog(filename, new TextEncoder().encode(jsonText));
       return;
@@ -105,91 +118,161 @@ export const ExportModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <motion.div
-        initial={{ opacity: 0, scale: 0.94 }}
+        initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
-        transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-        className="liquid-glass-elevated rounded-[26px] w-full max-w-md p-5 space-y-4"
+        transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+        className="liquid-glass-elevated rounded-[14px] w-full max-w-md p-5 space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-white/[0.08] border border-white/[0.15] flex items-center justify-center shrink-0">
-              <FilmstripIcon className="w-4 h-4 text-[#F5F5F7]" />
+            <div className="w-8 h-8 rounded-[8px] bg-white/[0.06] border border-white/[0.14] flex items-center justify-center shrink-0">
+              <FilmstripIcon className="w-4 h-4 text-[#EDEDED]" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold text-[#F5F5F7] truncate">
-                Finish &amp; Export Master
+              <h2 className="text-[14px] font-semibold text-[#EDEDED] truncate">
+                Export Master MP4
               </h2>
-              <p className="text-[11px] text-[#A8A5A0] truncate">
-                Client-side WebCodecs H.264/AAC MP4 • {duration.toFixed(1)}s
+              <p className="font-mono text-[10.5px] text-[#888888] truncate tabular-timecode">
+                {aspectRatio} ({dims.label}) · {duration.toFixed(1)}s
               </p>
             </div>
           </div>
           <button
             onClick={() => setOpen(false)}
             aria-label="Close Export Modal"
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/75 hover:text-white shrink-0"
+            className="w-8 h-8 rounded-[8px] vercel-btn-secondary flex items-center justify-center text-[#A1A1A1] hover:text-white shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3 flex items-center justify-between text-[11.5px]">
-          <span className="text-[#A8A5A0]">Canvas Format</span>
-          <span className="text-[#F5F5F7] font-semibold tabular-timecode">
-            {aspectRatio} ({dims.label})
-          </span>
-        </div>
-
+        {/* Engine Selection */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-[#D6D3CD]">Output Resolution</div>
+          <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+            Render Engine
+          </div>
           <div className="grid grid-cols-2 gap-2">
-            {(['1080p', '720p'] as const).map((q) => (
-              <button
-                key={q}
-                onClick={() => setQuality(q)}
-                className={`rounded-xl py-2 px-3 border text-left transition ${
-                  quality === q
-                    ? 'm3-tonal-pill text-white'
-                    : 'bg-white/[0.03] border-white/10 text-[#A8A5A0] hover:bg-white/[0.07]'
-                }`}
-              >
-                <div className="text-[12px] font-semibold">{q} Master</div>
-                <div className="text-[10px] text-[#A8A5A0]">
-                  30 FPS • {q === '1080p' ? '6 Mbps' : '3.2 Mbps (Fast)'}
-                </div>
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => setEngineMode('ffmpeg')}
+              className={`rounded-[10px] p-2.5 border text-left transition ${
+                engineMode === 'ffmpeg'
+                  ? 'bg-white/[0.09] border-white text-white'
+                  : 'bg-[#0A0A0A] border-white/[0.10] text-[#888888] hover:border-white/25'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#EDEDED]">
+                <Cpu className="w-3.5 h-3.5 shrink-0" />
+                <span>FFmpeg Engine</span>
+              </div>
+              <div className="text-[10px] text-[#888888] mt-0.5 leading-snug">
+                H.264 + libass Subs + Sidechain-Ducking (-14 LUFS)
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setEngineMode('webcodecs')}
+              className={`rounded-[10px] p-2.5 border text-left transition ${
+                engineMode === 'webcodecs'
+                  ? 'bg-white/[0.09] border-white text-white'
+                  : 'bg-[#0A0A0A] border-white/[0.10] text-[#888888] hover:border-white/25'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#EDEDED]">
+                <Zap className="w-3.5 h-3.5 shrink-0" />
+                <span>WebCodecs Fast</span>
+              </div>
+              <div className="text-[10px] text-[#888888] mt-0.5 leading-snug">
+                Schneller Browser-Canvas-Direktexport
+              </div>
+            </button>
           </div>
         </div>
 
-        {progress && (
-          <div className="rounded-2xl bg-white/[0.05] border border-white/[0.14] p-3 space-y-2">
+        {/* Resolution & FPS */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className="space-y-1">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+              Auflösung
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['1080p', '720p'] as const).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setQuality(q)}
+                  className={`rounded-[8px] h-9 text-[12px] font-mono border transition ${
+                    quality === q
+                      ? 'studio-btn-primary font-semibold'
+                      : 'vercel-btn-secondary text-[#A1A1A1]'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+              Framerate
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {([24, 30, 60] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFps(f)}
+                  className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition tabular-timecode ${
+                    fps === f
+                      ? 'studio-btn-primary font-semibold'
+                      : 'vercel-btn-secondary text-[#A1A1A1]'
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {engineMode === 'ffmpeg' && duration > 420 && !window.velaDesktop?.isDesktop && (
+          <div className="rounded-[10px] bg-white/[0.04] border border-white/[0.12] px-3 py-2 text-[11px] text-[#A1A1A1]">
+            Hinweis: Lange Videos (&gt;7 Min.) rendern in der Vela Windows-App (.exe) mit nativem FFmpeg deutlich schneller als im Browser-WASM.
+          </div>
+        )}
+
+        {engineMode === 'ffmpeg' && <RenderJobPanel />}
+
+        {engineMode === 'webcodecs' && progress && (
+          <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.12] p-3 space-y-2">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#F5F5F7] truncate">{progress.detail}</span>
-              <span className="font-mono text-[#F5F5F7] tabular-timecode shrink-0">
+              <span className="text-[#EDEDED] truncate">{progress.detail}</span>
+              <span className="font-mono text-white tabular-timecode shrink-0">
                 {progress.progressPct}%
               </span>
             </div>
-            <div className="h-1.5 rounded-full bg-black/45 overflow-hidden">
+            <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <div
-                className="h-full bg-[#F5F5F7] transition-all duration-150"
+                className="h-full bg-white transition-all duration-150"
                 style={{ width: `${progress.progressPct}%` }}
               />
             </div>
           </div>
         )}
 
-        {resultUrl && (
+        {engineMode === 'webcodecs' && resultUrl && (
           <button
             type="button"
             onClick={handleNativeSave}
-            className="w-full rounded-full py-2.5 px-4 bg-emerald-500/20 border border-emerald-400/45 text-emerald-100 text-[12px] font-semibold flex items-center justify-center gap-2 hover:bg-emerald-500/30 transition"
+            className="w-full rounded-[10px] py-2.5 px-4 bg-white/[0.08] border border-white/25 text-white text-[12px] font-semibold flex items-center justify-center gap-2 hover:bg-white/[0.14] transition"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">
-              {savedPath ? `Saved to disk` : `Download ${resultUrl.filename}`}
+              {savedPath ? 'Gespeichert' : `${resultUrl.filename} herunterladen`}
             </span>
           </button>
         )}
@@ -197,23 +280,31 @@ export const ExportModal: React.FC = () => {
         <div className="flex items-center justify-between gap-2 pt-1">
           <button
             onClick={handleDownloadEdlJson}
-            className="liquid-pill rounded-full px-3.5 py-2 text-[11.5px] text-[#D6D3CD] hover:text-white flex items-center gap-1.5 whitespace-nowrap"
+            className="vercel-btn-secondary rounded-[8px] px-3 h-9 text-[11.5px] flex items-center gap-1.5 whitespace-nowrap"
           >
-            <FileJson className="w-3.5 h-3.5 text-[#D6D3CD] shrink-0" />
-            <span>Export EDL JSON</span>
+            <FileJson className="w-3.5 h-3.5 shrink-0" />
+            <span>Schnittplan JSON</span>
           </button>
 
           <button
             onClick={handleStartRender}
-            disabled={rendering}
-            className="rounded-full px-5 py-2 studio-btn-primary glass-sheen text-[12px] font-semibold flex items-center gap-1.5 hover:brightness-105 transition disabled:opacity-50 whitespace-nowrap"
+            disabled={rendering || isFfmpegBusy}
+            className="rounded-[8px] px-4 h-9 studio-btn-primary text-[12px] font-semibold flex items-center gap-1.5 transition disabled:opacity-50 whitespace-nowrap"
           >
-            {rendering ? (
+            {rendering || isFfmpegBusy ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
             ) : (
               <Download className="w-3.5 h-3.5 shrink-0" />
             )}
-            <span>{rendering ? 'Rendering Master...' : 'Render MP4'}</span>
+            <span>
+              {engineMode === 'ffmpeg'
+                ? isFfmpegBusy
+                  ? 'FFmpeg rendert…'
+                  : 'Mit FFmpeg rendern'
+                : rendering
+                ? 'Rendert…'
+                : 'MP4 exportieren'}
+            </span>
           </button>
         </div>
       </motion.div>

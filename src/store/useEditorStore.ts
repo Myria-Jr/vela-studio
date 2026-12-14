@@ -5,7 +5,17 @@ import {
   DEFAULT_COLOR_GRADE,
   SPEED_CURVE_PRESETS,
 } from '../constants/presets';
+import {
+  AttachmentRole,
+  CutPlan,
+  CutPlanStats,
+  RenderJobState,
+} from '../bridge/cutPlan.types';
+import { computeCutPlanStats } from '../bridge/cutPlanSchema';
+import { cutPlanToTracks } from '../bridge/cutPlanToTimeline';
+import { planCutWithBridge } from '../bridge/geminiCutPlanner';
 import { audioScheduler } from '../engine/audioScheduler';
+import { evictCachedMediaElement } from '../engine/compositor';
 import { createInitialDemoAssets } from '../engine/demoMedia';
 import { applyCompiledEDLToTracks } from '../engine/edlCompiler';
 import { getTimelineDuration } from '../engine/exporter';
@@ -21,7 +31,11 @@ import {
   computeAiImpactStats,
   detectSilenceGaps,
 } from '../engine/localAiEngine';
-import { importLocalMediaFile } from '../engine/mediaImport';
+import { importLocalMediaFile, revokeMediaAssetResources } from '../engine/mediaImport';
+import {
+  cancelActiveFfmpegRender,
+  renderTimelineWithFfmpeg,
+} from '../render/ffmpegEngine';
 import { getAuthService } from '../auth/authService';
 import {
   loadProjectsPersistent,
@@ -57,6 +71,7 @@ import {
 } from '../types/editor';
 import {
   AIChatMessage,
+  ChatAttachmentRef,
   CompiledEDL,
   ExecutionChecklistStep,
   GeminiConfig,
@@ -305,6 +320,19 @@ export interface EditorState {
   lastAppliedEdl: CompiledEDL | null;
   aiImpactStats: AiImpactStats | null;
 
+  // Schnitt-Bridge (Chat Attachments + CutPlan + FFmpeg Background Render)
+  chatAttachments: ChatAttachmentRef[];
+  activeCutPlan: CutPlan | null;
+  cutPlansById: Record<
+    string,
+    {
+      plan: CutPlan;
+      stats: CutPlanStats;
+      engine: 'gemini-bridge' | 'local-neural';
+    }
+  >;
+  renderJob: RenderJobState;
+
   geminiConfig: GeminiConfig;
 
   // Navigation & Auth Actions
@@ -362,6 +390,7 @@ export interface EditorState {
 
   // Media & Clip Operations
   uploadFiles: (files: FileList | File[]) => Promise<MediaAsset[]>;
+  deleteMediaAsset: (assetId: string) => void;
   setPrimaryRawVideo: (assetId: string) => void;
   addAssetToTimeline: (assetId: string, targetTrackType?: TrackType, startTime?: number) => void;
   addFxClipToTimeline: (fxType: FxType, label: string) => void;
@@ -396,6 +425,18 @@ export interface EditorState {
   loadVaultPresetAsActive: (dna: StyleDNABlueprint) => void;
 
   runAiDirectorPrompt: (prompt: string) => Promise<void>;
+  addChatAttachments: (files: FileList | File[]) => Promise<ChatAttachmentRef[]>;
+  attachExistingAssetToChat: (assetId: string, role?: AttachmentRole) => void;
+  removeChatAttachment: (assetId: string) => void;
+  cycleChatAttachmentRole: (assetId: string) => void;
+  clearChatAttachments: () => void;
+  runCutBridge: (prompt?: string) => Promise<void>;
+  startFfmpegRender: (opts?: {
+    resolution?: '720p' | '1080p';
+    fps?: 24 | 30 | 60;
+    autoDownload?: boolean;
+  }) => Promise<void>;
+  cancelFfmpegRender: () => void;
   runSmartRemoveSilences: () => Promise<void>;
   runSmartAutoReframe: (
     ratio?: AspectRatio,
@@ -491,13 +532,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       role: 'assistant',
       timestamp: 'Ready',
       content:
-        'Describe the cut you want or select a finishing recipe below. Studio Director handles pacing, breath-aware trims, framing curves, filmic color, subtitles, and audio balance.',
+        'Hänge Videos, Bilder und Musik direkt hier im Chat an oder beschreibe deinen Schnitt. Die Vela Schnitt-Bridge erstellt mit Gemini den Schnittplan (Pausen, animierte Bildeinblendungen, Untertitel, Audio-Ducking) und rendert die fertige MP4 mit FFmpeg im Hintergrund.',
     },
   ],
   isAiExecuting: false,
   liveChecklist: [],
   lastAppliedEdl: null,
   aiImpactStats: null,
+
+  chatAttachments: [],
+  activeCutPlan: null,
+  cutPlansById: {},
+  renderJob: {
+    status: 'idle',
+    progress: 0,
+    engine: null,
+    message: '',
+  },
 
   geminiConfig: {
     apiKey: '',
@@ -966,6 +1017,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return imported;
   },
 
+  deleteMediaAsset: (assetId) => {
+    const state = get();
+    const target = state.mediaAssets.find((a) => a.id === assetId);
+    if (!target || target.sourceType === 'procedural-demo') return;
+    evictCachedMediaElement(assetId);
+    revokeMediaAssetResources(target);
+    set((s) => ({
+      mediaAssets: s.mediaAssets.filter((a) => a.id !== assetId),
+      chatAttachments: s.chatAttachments.filter((c) => c.assetId !== assetId),
+      tracks: s.tracks.map((tr) => ({
+        ...tr,
+        clips: tr.clips.filter((cl) => cl.assetId !== assetId),
+      })),
+    }));
+    get().triggerAutoSave();
+  },
+
   setPrimaryRawVideo: (assetId) => {
     const state = get();
     const asset = state.mediaAssets.find((a) => a.id === assetId && a.kind === 'video');
@@ -997,12 +1065,23 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     state.pushHistory();
 
     const resolvedTrackType: TrackType =
-      targetTrackType || (asset.kind === 'audio' ? 'audio-sfx' : 'video-main');
+      targetTrackType ||
+      (asset.kind === 'audio'
+        ? 'audio-sfx'
+        : asset.kind === 'image'
+        ? 'video-overlay'
+        : 'video-main');
 
     const nextTracks = state.tracks.map((tr) => {
       if (tr.type !== resolvedTrackType) return tr;
       const trackEnd = tr.clips.reduce((m, c) => Math.max(m, c.startTime + c.duration), 0);
-      const insertAt = typeof startTime === 'number' ? startTime : trackEnd;
+      const insertAt =
+        typeof startTime === 'number'
+          ? startTime
+          : resolvedTrackType === 'video-overlay'
+          ? state.playheadTime
+          : trackEnd;
+      const clipDur = asset.kind === 'image' ? 3.0 : asset.duration;
       const newClip: TimelineClip = {
         id: uid('clip'),
         trackId: tr.id,
@@ -1010,24 +1089,33 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         name: asset.name.replace(/\.[^.]+$/, ''),
         assetId: asset.id,
         startTime: Number(insertAt.toFixed(3)),
-        duration: Number(asset.duration.toFixed(3)),
+        duration: Number(clipDur.toFixed(3)),
         sourceIn: 0,
-        sourceOut: Number(asset.duration.toFixed(3)),
+        sourceOut: Number(clipDur.toFixed(3)),
         transform:
-          resolvedTrackType === 'video-overlay'
-            ? { scale: 0.38, x: 220, y: -150, rotation: 0, opacity: 1, borderRadius: 24 }
-            : { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1, borderRadius: 0 },
+          resolvedTrackType === 'video-overlay' && asset.kind !== 'image'
+            ? { scale: 0.38, x: 220, y: -150, rotation: 0, opacity: 1, borderRadius: 16 }
+            : { scale: 1, x: 0, y: 0, rotation: 0, opacity: 1, borderRadius: asset.kind === 'image' ? 16 : 0 },
         keyframes: [],
         speedCurve: { ...SPEED_CURVE_PRESETS.normal },
         freezeFrameAt: null,
         colorGrade: { ...DEFAULT_COLOR_GRADE },
         transitionIn: 'none',
         transitionDuration: 0,
-        volume: asset.sfxKind === 'music-bed' ? 0.5 : 0.85,
-        muted: false,
+        volume: asset.sfxKind === 'music-bed' ? 0.5 : asset.kind === 'image' ? 0 : 0.85,
+        muted: asset.kind === 'image',
         fadeIn: 0.05,
         fadeOut: 0.1,
         duckUnderSpeech: asset.sfxKind === 'music-bed',
+        overlayLayout:
+          resolvedTrackType === 'video-overlay' && asset.kind === 'image'
+            ? 'pip-top-right'
+            : undefined,
+        animationIn:
+          resolvedTrackType === 'video-overlay' && asset.kind === 'image' ? 'pop' : undefined,
+        animationOut:
+          resolvedTrackType === 'video-overlay' && asset.kind === 'image' ? 'fade' : undefined,
+        kenBurns: resolvedTrackType === 'video-overlay' && asset.kind === 'image',
         aiOrigin: 'manual',
       };
       return { ...tr, clips: [...tr.clips, newClip] };
@@ -1594,10 +1682,449 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
   },
 
+  addChatAttachments: async (files) => {
+    const imported = await get().uploadFiles(files);
+    if (imported.length === 0) return [];
+
+    const existing = get().chatAttachments;
+    let hasMain = existing.some((a) => a.role === 'main');
+
+    // Pick longest newly uploaded video as main if none attached yet
+    const uploadedVideos = imported
+      .filter((a) => a.kind === 'video')
+      .slice()
+      .sort((a, b) => b.duration - a.duration);
+    const primaryNewVideoId = !hasMain && uploadedVideos[0] ? uploadedVideos[0].id : null;
+
+    const addedRefs: ChatAttachmentRef[] = imported.map((asset) => {
+      let role: AttachmentRole = 'overlay';
+      if (asset.kind === 'audio') {
+        role = 'music';
+      } else if (asset.kind === 'video') {
+        if (asset.id === primaryNewVideoId) {
+          role = 'main';
+          hasMain = true;
+        } else {
+          role = 'overlay';
+        }
+      } else {
+        role = 'overlay';
+      }
+      return {
+        assetId: asset.id,
+        name: asset.name,
+        kind: asset.kind,
+        role,
+        thumbnail: asset.thumbnails[0] || asset.objectUrl,
+        duration: asset.duration,
+      };
+    });
+
+    if (primaryNewVideoId) {
+      get().setPrimaryRawVideo(primaryNewVideoId);
+    }
+
+    set((s) => ({
+      chatAttachments: [...s.chatAttachments, ...addedRefs],
+    }));
+    return addedRefs;
+  },
+
+  attachExistingAssetToChat: (assetId, explicitRole) => {
+    const state = get();
+    if (state.chatAttachments.some((c) => c.assetId === assetId)) return;
+    const asset = state.mediaAssets.find((a) => a.id === assetId);
+    if (!asset) return;
+    const hasMain = state.chatAttachments.some((c) => c.role === 'main');
+    const role: AttachmentRole =
+      explicitRole ||
+      (asset.kind === 'audio' ? 'music' : asset.kind === 'video' && !hasMain ? 'main' : 'overlay');
+    set((s) => ({
+      chatAttachments: [
+        ...s.chatAttachments,
+        {
+          assetId: asset.id,
+          name: asset.name,
+          kind: asset.kind,
+          role,
+          thumbnail: asset.thumbnails[0] || asset.objectUrl,
+          duration: asset.duration,
+        },
+      ],
+    }));
+  },
+
+  removeChatAttachment: (assetId) =>
+    set((s) => ({
+      chatAttachments: s.chatAttachments.filter((c) => c.assetId !== assetId),
+    })),
+
+  cycleChatAttachmentRole: (assetId) =>
+    set((s) => ({
+      chatAttachments: s.chatAttachments.map((item) => {
+        if (item.assetId !== assetId) return item;
+        if (item.kind === 'audio') return { ...item, role: 'music' };
+        if (item.kind === 'image') return { ...item, role: 'overlay' };
+        const nextRole: AttachmentRole = item.role === 'main' ? 'overlay' : 'main';
+        return { ...item, role: nextRole };
+      }),
+    })),
+
+  clearChatAttachments: () => set({ chatAttachments: [] }),
+
+  runCutBridge: async (rawPrompt) => {
+    const state = get();
+    if (state.isAiExecuting) return;
+
+    const attached = state.chatAttachments.map((c) => ({ ...c }));
+    const prompt =
+      (rawPrompt || '').trim() ||
+      'Schneide Sprechpausen sauber heraus, blende hochgeladene Bilder an passenden Stellen animiert ein, erzeuge wortgenaue Untertitel und mische Musik leise mit Auto-Ducking unter die Stimme.';
+
+    // Resolve main video, overlay images/b-roll, and music bed
+    const mainRef = attached.find((a) => a.role === 'main');
+    const activeMainClipAssetId = state.tracks.find((t) => t.type === 'video-main')?.clips[0]?.assetId;
+    const mainAsset =
+      (mainRef && state.mediaAssets.find((a) => a.id === mainRef.assetId && a.kind === 'video')) ||
+      (activeMainClipAssetId && state.mediaAssets.find((a) => a.id === activeMainClipAssetId)) ||
+      state.mediaAssets.find((a) => a.kind === 'video');
+
+    if (!mainAsset) return;
+
+    const overlayIdsFromChat = attached.filter((a) => a.role === 'overlay').map((a) => a.assetId);
+    const existingTimelineOverlayIds = (
+      state.tracks.find((t) => t.type === 'video-overlay')?.clips || []
+    )
+      .map((c) => c.assetId)
+      .filter((id): id is string => Boolean(id));
+    const uploadedImageIds =
+      overlayIdsFromChat.length === 0 && existingTimelineOverlayIds.length === 0
+        ? state.mediaAssets.filter((a) => a.kind === 'image').map((a) => a.id)
+        : [];
+
+    const uniqueOverlayIds = Array.from(
+      new Set([...overlayIdsFromChat, ...existingTimelineOverlayIds, ...uploadedImageIds])
+    ).filter((id) => id !== mainAsset.id);
+
+    const overlayAssets = uniqueOverlayIds
+      .map((id) => state.mediaAssets.find((a) => a.id === id))
+      .filter((a): a is MediaAsset => Boolean(a && (a.kind === 'image' || a.kind === 'video')));
+
+    const musicRefFromChat = attached.find((a) => a.role === 'music');
+    const existingMusicId = (state.tracks.find((t) => t.type === 'audio-sfx')?.clips || []).find(
+      (c) => c.role === 'music' || c.duckUnderSpeech
+    )?.assetId;
+    const musicAsset =
+      (musicRefFromChat && state.mediaAssets.find((a) => a.id === musicRefFromChat.assetId)) ||
+      (existingMusicId && state.mediaAssets.find((a) => a.id === existingMusicId)) ||
+      (prompt.toLowerCase().includes('musik') || prompt.toLowerCase().includes('music')
+        ? state.mediaAssets.find((a) => a.kind === 'audio' && (a.sourceType === 'uploaded' || a.sfxKind === 'music-bed'))
+        : undefined);
+
+    const userMsg: AIChatMessage = {
+      id: uid('msg'),
+      role: 'user',
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      content: prompt,
+      attachments: attached.length > 0 ? attached : undefined,
+    };
+
+    const checklist: ExecutionChecklistStep[] = [
+      { id: 'prep', label: 'Mediendateien, Wellenform & Thumbnails vorbereiten', status: 'running' },
+      {
+        id: 'gemini',
+        label: state.geminiConfig.connected
+          ? `Gemini (${state.geminiConfig.model}) analysiert Video, Bilder & Audio`
+          : 'Lokale Sprach-, Pausen- & Overlay-Analyse ausführen',
+        status: 'pending',
+      },
+      { id: 'timeline', label: 'Schnittplan nicht-destruktiv auf Timeline anwenden', status: 'pending' },
+    ];
+
+    set((s) => ({
+      aiMessages: [...s.aiMessages, userMsg],
+      chatAttachments: [],
+      isAiExecuting: true,
+      liveChecklist: checklist,
+    }));
+
+    try {
+      const res = await planCutWithBridge({
+        prompt,
+        mainAsset,
+        overlayAssets,
+        musicAsset,
+        previousPlan: state.activeCutPlan,
+        geminiConfig: state.geminiConfig,
+        onProgress: (pct, stage) => {
+          set((s) => ({
+            liveChecklist: s.liveChecklist.map((step) => {
+              if (step.id === 'prep') {
+                return { ...step, status: pct >= 35 ? 'done' : 'running' };
+              }
+              if (step.id === 'gemini') {
+                return {
+                  ...step,
+                  label: stage || step.label,
+                  status: pct >= 98 ? 'done' : pct >= 35 ? 'running' : 'pending',
+                };
+              }
+              return step;
+            }),
+          }));
+        },
+      });
+
+      set((s) => ({
+        liveChecklist: s.liveChecklist.map((step) =>
+          step.id === 'timeline' ? { ...step, status: 'running' } : { ...step, status: 'done' }
+        ),
+      }));
+
+      const latest = get();
+      latest.pushHistory();
+
+      const { tracks: nextTracks } = cutPlanToTracks({
+        plan: res.plan,
+        prevTracks: latest.tracks,
+        assets: latest.mediaAssets,
+        mainAssetId: mainAsset.id,
+        refs: res.refs,
+      });
+
+      let nextRatio = latest.aspectRatio;
+      if (mainRef && mainAsset.width > 0 && mainAsset.height > 0) {
+        const r = mainAsset.width / mainAsset.height;
+        nextRatio = r < 0.68 ? '9:16' : r < 0.9 ? '4:5' : r <= 1.15 ? '1:1' : '16:9';
+      }
+
+      const planId = uid('cutplan');
+      const planStats = computeCutPlanStats(res.plan, mainAsset.duration);
+      const impact = computeAiImpactStats(mainAsset.duration, nextTracks);
+      const firstMain = nextTracks.find((t) => t.type === 'video-main')?.clips[0]?.id || null;
+
+      const assistantMsg: AIChatMessage = {
+        id: uid('msg'),
+        role: 'assistant',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        content: res.plan.summary,
+        cutPlanId: planId,
+        checklist: [
+          { id: 'prep', label: 'Mediendateien vorbereitet', status: 'done' },
+          {
+            id: 'gemini',
+            label:
+              res.engine === 'gemini-bridge'
+                ? 'Schnittplan von Gemini validiert'
+                : 'Schnittplan lokal berechnet',
+            status: 'done',
+          },
+          { id: 'timeline', label: 'Spuren, Overlays, Untertitel & Ducking gesetzt', status: 'done' },
+        ],
+      };
+
+      set((s) => ({
+        tracks: nextTracks,
+        aspectRatio: nextRatio,
+        selectedClipId: firstMain,
+        playheadTime: 0,
+        activeCutPlan: res.plan,
+        cutPlansById: {
+          ...s.cutPlansById,
+          [planId]: { plan: res.plan, stats: planStats, engine: res.engine },
+        },
+        audioClarityEnabled: res.plan.audio.voiceClarity,
+        autoDuckingEnabled: res.plan.audio.duckUnderSpeech,
+        aiImpactStats: impact,
+        isAiExecuting: false,
+        liveChecklist: [],
+        comparison: { ...s.comparison, mode: 'ai-edit', enabled: false },
+        geminiConfig: {
+          ...s.geminiConfig,
+          lastInteractionId: res.interactionId || s.geminiConfig.lastInteractionId,
+        },
+        aiMessages: [...s.aiMessages, assistantMsg],
+      }));
+
+      audioScheduler.resyncIfPlaying(
+        nextTracks,
+        latest.mediaAssets,
+        0,
+        latest.masterVolume,
+        false,
+        {
+          audioClarity: res.plan.audio.voiceClarity,
+          autoDucking: res.plan.audio.duckUnderSpeech,
+        }
+      );
+      get().triggerAutoSave();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Schnittplan konnte nicht erstellt werden.';
+      const errMsg: AIChatMessage = {
+        id: uid('msg-err'),
+        role: 'assistant',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        content: message,
+        isError: true,
+      };
+      set((s) => ({
+        isAiExecuting: false,
+        liveChecklist: [],
+        chatAttachments: attached,
+        aiMessages: [...s.aiMessages, errMsg],
+      }));
+    }
+  },
+
+  startFfmpegRender: async (opts) => {
+    const state = get();
+    if (state.renderJob.status === 'loading' || state.renderJob.status === 'rendering') return;
+
+    if (state.isPlaying) {
+      state.setIsPlaying(false);
+    }
+
+    if (state.renderJob.outputUrl) {
+      try {
+        URL.revokeObjectURL(state.renderJob.outputUrl);
+      } catch {
+        // Ignore
+      }
+    }
+
+    const resolution = opts?.resolution || '1080p';
+    const fps = opts?.fps || 30;
+    const autoDownload = opts?.autoDownload ?? true;
+    const safeProject =
+      (state.projectName || 'vela-master')
+        .toLowerCase()
+        .replace(/[^a-z0-9-_]+/g, '-')
+        .replace(/^-|-$/g, '') || 'vela-master';
+    const outputFileName = `${safeProject}-${resolution}.mp4`;
+
+    set({
+      renderJob: {
+        status: 'loading',
+        progress: 0.02,
+        engine: window.velaDesktop?.isDesktop ? 'ffmpeg-native' : 'ffmpeg-wasm',
+        message: 'Initialisiere FFmpeg Render-Pipeline…',
+        startedAt: Date.now(),
+      },
+    });
+
+    try {
+      const result = await renderTimelineWithFfmpeg(
+        state.tracks,
+        state.mediaAssets,
+        {
+          aspectRatio: state.aspectRatio,
+          resolution,
+          fps,
+          voiceClarity: state.audioClarityEnabled,
+          autoDucking: state.autoDuckingEnabled,
+          reframe: state.reframe,
+        },
+        {
+          onStatus: (engine, message, progress) => {
+            set((s) => ({
+              renderJob: {
+                ...s.renderJob,
+                status: progress < 0.15 ? 'loading' : 'rendering',
+                engine,
+                message,
+                progress,
+              },
+            }));
+          },
+        }
+      );
+
+      const url = URL.createObjectURL(result.blob);
+      set({
+        renderJob: {
+          status: 'done',
+          progress: 1,
+          engine: result.engine,
+          message: `MP4 fertig (${(result.bytes.byteLength / (1024 * 1024)).toFixed(1)} MB)`,
+          outputUrl: url,
+          outputName: outputFileName,
+          outputBytes: result.bytes.byteLength,
+        },
+      });
+
+      if (autoDownload) {
+        if (window.velaDesktop?.isDesktop) {
+          await window.velaDesktop.saveFileDialog(outputFileName, result.bytes);
+        } else {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = outputFileName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        set({
+          renderJob: {
+            status: 'cancelled',
+            progress: 0,
+            engine: null,
+            message: 'FFmpeg-Render abgebrochen.',
+          },
+        });
+        return;
+      }
+      const msg = err instanceof Error ? err.message : String(err);
+      set({
+        renderJob: {
+          status: 'error',
+          progress: 0,
+          engine: null,
+          message: 'FFmpeg-Render fehlgeschlagen',
+          error: msg,
+        },
+      });
+    }
+  },
+
+  cancelFfmpegRender: () => {
+    cancelActiveFfmpegRender();
+    set({
+      renderJob: {
+        status: 'cancelled',
+        progress: 0,
+        engine: null,
+        message: 'FFmpeg-Render abgebrochen.',
+      },
+    });
+  },
+
   runAiDirectorPrompt: async (prompt) => {
     const trimmed = prompt.trim();
-    if (!trimmed) return;
     const state = get();
+
+    // Route through the multimodal Schnitt-Bridge whenever attachments are present,
+    // images exist, a CutPlan is active, or the user asks for overlays / Schnittplan / music mix
+    const isPresetRecipe =
+      trimmed.startsWith('Apply TikTok viral commentary') ||
+      trimmed.startsWith('Apply Gaming & Fortnite Leaker') ||
+      trimmed.startsWith('Apply Fast-Cut Viral Shorts') ||
+      trimmed.startsWith('Apply Clean Creator Vlog');
+
+    if (
+      !isPresetRecipe &&
+      (state.chatAttachments.length > 0 ||
+        state.activeCutPlan !== null ||
+        state.geminiConfig.connected ||
+        /bild|image|einblend|musik|music|schnittplan|ffmpeg|pausen|untertitel/i.test(trimmed))
+    ) {
+      await state.runCutBridge(trimmed);
+      return;
+    }
+
+    if (!trimmed) return;
     state.pushHistory();
 
     const userMsg: AIChatMessage = {

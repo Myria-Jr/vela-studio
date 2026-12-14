@@ -1,9 +1,105 @@
 import { MediaAsset } from '../types/editor';
 import { extractWaveformPeaks, getAudioContext } from './audioSynth';
 
+export function revokeMediaAssetResources(asset: Pick<MediaAsset, 'objectUrl'>): void {
+  if (asset.objectUrl && asset.objectUrl.startsWith('blob:')) {
+    try {
+      URL.revokeObjectURL(asset.objectUrl);
+    } catch {
+      // Ignore already-revoked URLs
+    }
+  }
+}
+
+function sampleDominantHexColors(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number
+): [string, string, string] {
+  try {
+    const px = ctx.getImageData(0, 0, w, h).data;
+    const rgbHex = (x: number, y: number) => {
+      const idx = (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4;
+      return (
+        '#' +
+        [px[idx], px[idx + 1], px[idx + 2]]
+          .map((v) => v.toString(16).padStart(2, '0'))
+          .join('')
+      );
+    };
+    return [
+      rgbHex(Math.floor(w * 0.2), Math.floor(h * 0.25)),
+      rgbHex(Math.floor(w * 0.5), Math.floor(h * 0.5)),
+      rgbHex(Math.floor(w * 0.8), Math.floor(h * 0.75)),
+    ];
+  } catch {
+    return ['#161618', '#A1A1AA', '#EDEDED'];
+  }
+}
+
+async function importImageFile(file: File, objectUrl: string): Promise<MediaAsset> {
+  return new Promise<MediaAsset>((resolve) => {
+    const img = new Image();
+    img.decoding = 'async';
+
+    const finish = (loaded: boolean) => {
+      const natW = loaded && img.naturalWidth > 0 ? img.naturalWidth : 1080;
+      const natH = loaded && img.naturalHeight > 0 ? img.naturalHeight : 1080;
+
+      const thumbCanvas = document.createElement('canvas');
+      const maxThumb = 240;
+      const scale = Math.min(1, maxThumb / Math.max(natW, natH));
+      thumbCanvas.width = Math.max(16, Math.round(natW * scale));
+      thumbCanvas.height = Math.max(16, Math.round(natH * scale));
+      const tCtx = thumbCanvas.getContext('2d', { willReadFrequently: true });
+
+      let thumbDataUrl = objectUrl;
+      let dominantColors: [string, string, string] = ['#161618', '#A1A1AA', '#EDEDED'];
+
+      if (loaded && tCtx) {
+        try {
+          tCtx.drawImage(img, 0, 0, thumbCanvas.width, thumbCanvas.height);
+          thumbDataUrl = thumbCanvas.toDataURL('image/jpeg', 0.82);
+          dominantColors = sampleDominantHexColors(tCtx, thumbCanvas.width, thumbCanvas.height);
+        } catch {
+          // Keep objectUrl fallback
+        }
+      }
+
+      resolve({
+        id: `asset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: file.name,
+        kind: 'image',
+        sourceType: 'uploaded',
+        file,
+        objectUrl,
+        duration: 3.0,
+        width: natW,
+        height: natH,
+        waveformPeaks: [],
+        thumbnails: [thumbDataUrl],
+        dominantColors,
+      });
+    };
+
+    img.onload = () => finish(true);
+    img.onerror = () => finish(false);
+    img.src = objectUrl;
+  });
+}
+
 export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
   const objectUrl = URL.createObjectURL(file);
-  const isAudio = file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac)$/i.test(file.name);
+  const isImage =
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i.test(file.name);
+
+  if (isImage) {
+    return importImageFile(file, objectUrl);
+  }
+
+  const isAudio =
+    file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac|flac)$/i.test(file.name);
 
   let audioBuffer: AudioBuffer | undefined;
   let waveformPeaks: number[] = [];
@@ -31,7 +127,7 @@ export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
       audioBuffer,
       waveformPeaks: waveformPeaks.length ? waveformPeaks : new Array(100).fill(0.28),
       thumbnails: [],
-      dominantColors: ['#161618', '#A8A5A0', '#D6D3CD'],
+      dominantColors: ['#161618', '#A1A1AA', '#EDEDED'],
     };
   }
 
@@ -56,7 +152,7 @@ export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
         audioBuffer,
         waveformPeaks: waveformPeaks.length ? waveformPeaks : new Array(100).fill(0.24),
         thumbnails: [],
-        dominantColors: ['#161618', '#A8A5A0', '#D6D3CD'],
+        dominantColors: ['#161618', '#A1A1AA', '#EDEDED'],
       });
     };
 
@@ -67,7 +163,7 @@ export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
       const height = video.videoHeight || 1080;
 
       const thumbs: string[] = [];
-      let dominantColors: [string, string, string] = ['#161618', '#A8A5A0', '#D6D3CD'];
+      let dominantColors: [string, string, string] = ['#161618', '#A1A1AA', '#EDEDED'];
       const thumbCanvas = document.createElement('canvas');
       thumbCanvas.width = 160;
       thumbCanvas.height = 90;
@@ -95,16 +191,7 @@ export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
             const px = tCtx.getImageData(0, 0, thumbCanvas.width, thumbCanvas.height).data;
 
             if (i === 1) {
-              const rgbHex = (offset: number) =>
-                '#' +
-                [px[offset], px[offset + 1], px[offset + 2]]
-                  .map((v) => v.toString(16).padStart(2, '0'))
-                  .join('');
-              dominantColors = [
-                rgbHex((20 * 160 + 30) * 4),
-                rgbHex((45 * 160 + 80) * 4),
-                rgbHex((70 * 160 + 130) * 4),
-              ];
+              dominantColors = sampleDominantHexColors(tCtx, thumbCanvas.width, thumbCanvas.height);
             }
 
             if (prevPx) {

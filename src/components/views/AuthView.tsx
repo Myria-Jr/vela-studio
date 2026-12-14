@@ -9,7 +9,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useEditorStore } from '../../store/useEditorStore';
-import { GoogleMarkIcon, VelaLogo } from '../ui/StudioIcons';
+import { VelaBrandLogo } from '../ui/BrandMark';
+import { GoogleMarkIcon } from '../ui/StudioIcons';
 
 export const AuthView: React.FC = () => {
   const authMode = useEditorStore((s) => s.authMode);
@@ -125,7 +126,7 @@ export const AuthView: React.FC = () => {
         initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-        className="max-w-md w-full mx-auto my-8 liquid-glass-elevated glass-sheen rounded-[30px] p-6 sm:p-8 space-y-5"
+        className="max-w-md w-full mx-auto my-8 liquid-glass-elevated rounded-[16px] p-6 sm:p-8 space-y-5"
       >
         {pendingVerification ? (
           <form onSubmit={handleVerifySubmit} className="space-y-5">
@@ -275,8 +276,8 @@ export const AuthView: React.FC = () => {
         ) : (
           <div className="space-y-5">
             <div className="text-center space-y-2">
-              <div className="w-11 h-11 rounded-2xl bg-white/[0.08] border border-white/[0.16] text-[#F5F5F7] flex items-center justify-center mx-auto">
-                <VelaLogo className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-[10px] bg-[#0A0A0A] border border-white/[0.16] text-white flex items-center justify-center mx-auto overflow-hidden">
+                <VelaBrandLogo className="w-5 h-5" />
               </div>
               <h1 className="text-xl font-semibold text-[#F5F5F7]">
                 {authMode === 'signup' ? 'Create your Vela account' : 'Sign in to Vela Studio'}
