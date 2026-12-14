@@ -410,8 +410,8 @@ export function buildSmartLocalCutPlan(
   const rawPlan: CutPlan = {
     title:
       directives.generatedImages.length > 0 || overlays.length > 0
-        ? 'Vela Engine v3 · Präzisions-Regie & Visuals'
-        : 'Vela Engine v3 · Präzisions-Schnitt',
+        ? 'Vela Studio · Regie & Visuals'
+        : 'Vela Studio · Präzisions-Schnitt',
     summary: `${summaryParts}.`,
     transcript,
     keepSegments,

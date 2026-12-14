@@ -8,11 +8,11 @@ import { setCustomBrandAsset, useCustomBrandAssets } from './ui/BrandMark';
 import { ApertureIcon } from './ui/StudioIcons';
 
 const GEMINI_MODELS: Array<{ id: GeminiModelId; label: string; badge: string }> = [
-  { id: 'gemini-3.5-flash-lite', label: 'Vela Fast (Flash-Lite)', badge: 'Free Tier · Ultra-Fast' },
-  { id: 'gemini-4-hydrogen', label: 'Vela Standard (Hydrogen)', badge: 'Free Tier · Empfohlen' },
-  { id: 'gemini-4-neon', label: 'Vela Pro (Neon)', badge: 'Pro · Schnelle Regie' },
-  { id: 'gemini-4-argon', label: 'Vela Reasoning (Argon)', badge: 'Pro · Tiefe Struktur' },
-  { id: 'gemini-4-carbon', label: 'Vela Ultra (Carbon 1M)', badge: 'Studio · Flaggschiff' },
+  { id: 'gemini-3.5-flash-lite', label: 'Vela Pulse 1.1', badge: 'Free · Schnell' },
+  { id: 'gemini-4-hydrogen', label: 'Vela Sol 1.2', badge: 'Free · Standard' },
+  { id: 'gemini-4-neon', label: 'Vela Astra 2.0', badge: 'Pro · Hoch' },
+  { id: 'gemini-4-argon', label: 'Vela Lyra 2.1', badge: 'Pro · Gründlich' },
+  { id: 'gemini-4-carbon', label: 'Vela Nova 2.5', badge: 'Studio · Maximum' },
 ];
 
 export const ApiSettingsModal: React.FC = () => {
@@ -95,7 +95,7 @@ export const ApiSettingsModal: React.FC = () => {
                 Engine, Modelle &amp; Branding
               </h2>
               <p className="font-mono text-[10.5px] text-[#888888] truncate">
-                Vela Core v2 + Cloud Schnitt-Engine · FFmpeg 4K
+                Vela Drift 1.0 – Nova 2.5 · Cloud Sync &amp; FFmpeg 4K
               </p>
             </div>
           </div>
@@ -216,20 +216,20 @@ export const ApiSettingsModal: React.FC = () => {
         {/* Vercel Deployment Environment Keys Guide */}
         <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2">
           <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-            Vercel → Settings → Environment Variables
+            Vercel · Environment Variables
           </div>
           <div className="space-y-1 font-mono text-[10.5px] text-[#A1A1A1]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-white">STRIPE_SECRET_KEY</span>
-              <span>Stripe Abo-Checkouts</span>
+              <span className="text-emerald-300">BLOB_READ_WRITE_TOKEN</span>
+              <span>Cloud Sync Aktiv ✓</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-emerald-300">STRIPE_SECRET_KEY</span>
+              <span>Stripe Aktiv ✓</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-white">BREVO_API_KEY / RESEND_API_KEY</span>
-              <span>Gratis E-Mail-Codes (OTP)</span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-white">VITE_LEGAL_NAME / ADDRESS</span>
-              <span>Öffentliches Impressum</span>
+              <span>Gratis E-Mail-Codes</span>
             </div>
           </div>
         </div>

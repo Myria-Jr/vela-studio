@@ -128,20 +128,28 @@ export const ProjectHubView: React.FC = () => {
               {currentPlan}
             </button>
             {currentUser && (
-              <div
-                title={currentUser.email}
-                className="hidden sm:flex items-center gap-2 rounded-full bg-[#0A0A0A] border border-white/[0.12] pl-1.5 pr-3 h-8 max-w-[170px]"
+              <button
+                type="button"
+                onClick={() => setRoute('account')}
+                title="Kontoeinstellungen öffnen"
+                className="flex items-center gap-2 rounded-full bg-[#0A0A0A] hover:bg-[#141417] border border-white/[0.14] pl-1.5 pr-2.5 sm:pr-3 h-8 max-w-[170px] transition"
               >
-                <span className="w-5 h-5 rounded-full bg-white text-black text-[10.5px] font-bold flex items-center justify-center shrink-0">
-                  {userInitial}
+                <span className="w-5 h-5 rounded-full bg-white text-black text-[10.5px] font-bold flex items-center justify-center shrink-0 overflow-hidden">
+                  {currentUser.avatarUrl ? (
+                    <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                  ) : (
+                    userInitial
+                  )}
                 </span>
-                <span className="text-[12px] text-[#EDEDED] truncate">{currentUser.name}</span>
-              </div>
+                <span className="hidden sm:inline text-[12px] text-[#EDEDED] truncate">
+                  {currentUser.name}
+                </span>
+              </button>
             )}
 
             <button
               onClick={() => setApiModalOpen(true)}
-              title="Gemini Key & Brand Logo/Banner"
+              title="Modelle & Schlüssel"
               aria-label="Settings"
               className="vercel-btn-secondary rounded-[8px] w-9 h-9 flex items-center justify-center text-[#A1A1A1] hover:text-white shrink-0"
             >

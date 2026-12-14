@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Paperclip, Play, UserCheck } from 'lucide-react';
+import { ArrowRight, Paperclip, Play, User, UserCheck } from 'lucide-react';
+import { STUDIO_MODELS, canUseModel } from '../../billing/plans';
 import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { GridCrosshair, useCustomBrandAssets, VelaBrandLogo } from '../ui/BrandMark';
@@ -15,7 +16,10 @@ export const LandingView: React.FC = () => {
   const setRoute = useEditorStore((s) => s.setRoute);
   const setAuthMode = useEditorStore((s) => s.setAuthMode);
   const setLegalModalOpen = useEditorStore((s) => s.setLegalModalOpen);
+  const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
+  const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
   const currentUser = useEditorStore((s) => s.currentUser);
+  const currentPlan = useEditorStore((s) => s.currentPlan);
   const { bannerUrl } = useCustomBrandAssets();
 
   const quickUploadRef = useRef<HTMLInputElement>(null);
@@ -35,9 +39,11 @@ export const LandingView: React.FC = () => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const isSignedIn = Boolean(currentUser && !currentUser.isGuest && currentUser.emailVerified);
+
   return (
     <div className="bg-black text-[#EDEDED] w-full h-full min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">
-      {/* Top Bar — Vercel Architecture with New Split-Triangle Vela Logo in the Corner */}
+      {/* Top Bar — Clean OpenAI × Vercel × Stripe Monochrome Header */}
       <header className="sticky top-0 z-30 w-full h-16 px-3 sm:px-8 backdrop-blur-md bg-black/85 border-b border-white/[0.08] shrink-0">
         <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-6 shrink-0">
@@ -54,8 +60,8 @@ export const LandingView: React.FC = () => {
               <button onClick={() => scrollToSection('workflows')} className="hover:text-white transition">
                 {t('navWorkflows')}
               </button>
-              <button onClick={() => scrollToSection('engine')} className="hover:text-white transition">
-                {t('navEngine')}
+              <button onClick={() => scrollToSection('models')} className="hover:text-white transition">
+                {t('navModels')}
               </button>
               <button onClick={() => scrollToSection('pricing')} className="hover:text-white transition">
                 {t('navPricing')}
@@ -66,14 +72,24 @@ export const LandingView: React.FC = () => {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LanguageToggle />
 
-            {currentUser && !currentUser.isGuest && currentUser.emailVerified ? (
-              <button
-                onClick={() => setRoute('hub')}
-                className="vercel-btn-secondary rounded-full px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <UserCheck className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
-                <span className="hidden sm:inline">{t('navLibrary')}</span>
-              </button>
+            {isSignedIn ? (
+              <>
+                <button
+                  onClick={() => setRoute('hub')}
+                  className="vercel-btn-secondary rounded-full px-2.5 sm:px-3.5 h-8 text-[11.5px] sm:text-[12.5px] font-medium flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <UserCheck className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
+                  <span className="hidden sm:inline">{t('navLibrary')}</span>
+                </button>
+                <button
+                  onClick={() => setRoute('account')}
+                  title={t('navAccount')}
+                  className="hidden sm:inline-flex vercel-btn-secondary rounded-full px-3 h-8 text-[12px] font-medium items-center gap-1.5 whitespace-nowrap"
+                >
+                  <User className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
+                  <span>{t('navAccount')}</span>
+                </button>
+              </>
             ) : (
               <button
                 onClick={() => openAuth('signin')}
@@ -82,6 +98,7 @@ export const LandingView: React.FC = () => {
                 {t('navLogin')}
               </button>
             )}
+
             <button
               onClick={tryDemoInstantly}
               className="studio-btn-primary rounded-full px-3 sm:px-4 h-8 text-[11.5px] sm:text-[12.5px] font-semibold flex items-center gap-1.5 whitespace-nowrap"
@@ -94,11 +111,11 @@ export const LandingView: React.FC = () => {
         </div>
       </header>
 
-      {/* Architectural 1200px Structural Grid (vercel.com/home) */}
+      {/* Architectural 1200px Structural Grid */}
       <main className="flex-1 w-full">
         <div className="max-w-[1200px] mx-auto border-x border-white/[0.08] relative">
-          {/* Hero Frame with Crosshair Intersections (compact so Liquid Prism sits cleanly above the fold) */}
-          <section className="relative px-4 sm:px-10 pt-10 pb-8 sm:pt-12 sm:pb-10 text-center overflow-hidden">
+          {/* Calm Human Hero — Zero AI Eyebrow Badges */}
+          <section className="relative px-4 sm:px-10 pt-11 pb-8 sm:pt-14 sm:pb-10 text-center overflow-hidden">
             <div className="absolute inset-0 vercel-grid-bg pointer-events-none" />
             <GridCrosshair className="hidden sm:block absolute -top-[7px] -left-[7px]" />
             <GridCrosshair className="hidden sm:block absolute -top-[7px] -right-[7px]" />
@@ -106,21 +123,11 @@ export const LandingView: React.FC = () => {
             <GridCrosshair className="hidden sm:block absolute -bottom-[7px] -right-[7px]" />
 
             <div className="relative z-10 max-w-3xl mx-auto flex flex-col items-center">
-              <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] border border-white/[0.14] font-mono text-[10.5px] text-[#A1A1A1] mb-4"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                <span>{t('heroEyebrow')}</span>
-              </motion.div>
-
               <motion.h1
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.04, duration: 0.35 }}
-                className="text-3xl sm:text-5xl lg:text-[56px] font-semibold tracking-[-0.045em] text-white leading-[1.03]"
+                transition={{ duration: 0.35 }}
+                className="text-3xl sm:text-5xl lg:text-[58px] font-semibold tracking-[-0.045em] text-white leading-[1.03]"
               >
                 {t('heroTitle')}
               </motion.h1>
@@ -128,8 +135,8 @@ export const LandingView: React.FC = () => {
               <motion.p
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.08, duration: 0.35 }}
-                className="mt-4 text-[14.5px] sm:text-[17px] text-[#888888] max-w-2xl leading-[1.58]"
+                transition={{ delay: 0.06, duration: 0.35 }}
+                className="mt-4 text-[14.5px] sm:text-[17px] text-[#888888] max-w-2xl leading-[1.6]"
               >
                 {t('heroSubtitle')}
               </motion.p>
@@ -146,7 +153,7 @@ export const LandingView: React.FC = () => {
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.12, duration: 0.35 }}
+                transition={{ delay: 0.1, duration: 0.35 }}
                 className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto"
               >
                 <button
@@ -168,8 +175,77 @@ export const LandingView: React.FC = () => {
             </div>
           </section>
 
-          {/* Center Interactive Prism — Clickable to refract spectral Vercel grid + all capabilities */}
+          {/* Floating Liquid-Glass-Water Interactive Vela Prism (above the fold) */}
           <InteractiveVercelPrism />
+
+          {/* OpenAI / Gemini Style Creative Model Classes Section */}
+          <section id="models" className="border-t border-white/[0.08] bg-black px-6 sm:px-10 py-14 space-y-8">
+            <div className="max-w-2xl space-y-2.5">
+              <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#888888]">
+                {t('modelsTag')}
+              </div>
+              <h2 className="text-2xl sm:text-4xl font-semibold text-white tracking-[-0.03em]">
+                {t('modelsTitle')}
+              </h2>
+              <p className="text-[14px] sm:text-[15px] text-[#888888] leading-relaxed">
+                {t('modelsSubtitle')}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {STUDIO_MODELS.map((m) => {
+                const unlocked = canUseModel(currentPlan, m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      if (!unlocked) {
+                        setPricingModalOpen(true);
+                        return;
+                      }
+                      setSelectedEngineModel(m.id);
+                      tryDemoInstantly();
+                    }}
+                    className="group rounded-[12px] bg-[#060608] hover:bg-[#0B0B0F] border border-white/[0.10] hover:border-white/[0.24] p-5 text-left flex flex-col justify-between gap-4 transition"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[15.5px] font-semibold text-white tracking-[-0.02em]">
+                          {m.label}
+                        </span>
+                        <span
+                          className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border ${
+                            m.tier === 'studio'
+                              ? 'border-purple-400/35 text-purple-200 bg-purple-500/10'
+                              : m.tier === 'pro'
+                              ? 'border-sky-400/35 text-sky-200 bg-sky-500/10'
+                              : 'border-white/[0.14] text-[#A1A1A1] bg-white/[0.04]'
+                          }`}
+                        >
+                          {m.speedClass[lang]}
+                        </span>
+                      </div>
+                      <p className="text-[12.5px] text-[#888888] leading-relaxed">
+                        {m.description[lang]}
+                      </p>
+                    </div>
+
+                    <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2 font-mono text-[10.5px] text-[#A1A1A1]">
+                      <span>
+                        {t('speedLabel')} {'●'.repeat(m.speedRating)}
+                        {'○'.repeat(5 - m.speedRating)}
+                      </span>
+                      <span>
+                        {t('precisionLabel')} {'●'.repeat(m.qualityRating)}
+                        {'○'.repeat(5 - m.qualityRating)}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
           {/* Acrylic Hardware Timeline Banner Showcase */}
           <section className="border-t border-white/[0.08] bg-[#030303] grid grid-cols-1 lg:grid-cols-12">
@@ -195,16 +271,16 @@ export const LandingView: React.FC = () => {
               />
               <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 font-mono text-[10px] text-[#EDEDED]">
                 <span className="px-2.5 py-1 rounded bg-black/80 border border-white/15">
-                  EDL-V2 · NON-DESTRUCTIVE
+                  {lang === 'de' ? 'Spur-genau · Editierbar' : 'Multi-Track · Editable'}
                 </span>
                 <span className="px-2.5 py-1 rounded bg-black/80 border border-white/15 tabular-timecode">
-                  10ms DSP · 4K 60FPS FFMPEG
+                  {lang === 'de' ? 'Cloud Sync · 4K Export' : 'Cloud Sync · 4K Master'}
                 </span>
               </div>
             </div>
           </section>
 
-          {/* 3-Stage Sequence Architecture Strip */}
+          {/* 3-Stage Architecture Strip */}
           <section
             id="engine"
             className="border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-white/[0.08] bg-black"
@@ -237,16 +313,16 @@ export const LandingView: React.FC = () => {
           {/* Public Stripe Subscription Pricing Tiers */}
           <PricingSection />
 
-          {/* Bottom Vercel CTA Strip */}
+          {/* Bottom CTA Strip */}
           <section className="border-t border-white/[0.08] px-6 sm:px-10 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[#050505]">
             <div className="space-y-1">
               <h3 className="text-[18px] font-semibold text-white tracking-[-0.02em]">
-                {lang === 'de' ? 'Bereit für den ersten Schnitt?' : 'Ready to cut your next sequence?'}
+                {lang === 'de' ? 'Bereit für dein nächstes Video?' : 'Ready to cut your next video?'}
               </h3>
               <p className="text-[13px] text-[#888888]">
                 {lang === 'de'
-                  ? 'Direkt im Browser starten oder mit Google / E-Mail deine Projekt-Bibliothek synchronisieren.'
-                  : 'Start directly in the browser or sign in to keep projects and reference profiles synced.'}
+                  ? 'Direkt im Browser testen oder mit Konto alle Projekte automatisch in der Cloud sichern.'
+                  : 'Test directly in browser or sign in to keep every project synced in the cloud.'}
               </p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
@@ -260,7 +336,7 @@ export const LandingView: React.FC = () => {
                 onClick={tryDemoInstantly}
                 className="studio-btn-primary rounded-full px-5 h-10 text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
-                <VelaBrandLogo className="w-3.5 h-3.5" />
+                <VelaBrandLogo className="w-3.5 h-3.5" inverted />
                 <span>{t('navOpenStudio')}</span>
               </button>
             </div>
@@ -286,6 +362,9 @@ export const LandingView: React.FC = () => {
             </button>
             <button onClick={() => setLegalModalOpen(true)} className="hover:text-white transition">
               {t('terms')}
+            </button>
+            <button onClick={() => setLegalModalOpen(true)} className="hover:text-white transition">
+              {t('withdrawal')}
             </button>
           </div>
 

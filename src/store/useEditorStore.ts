@@ -45,7 +45,12 @@ import {
   cancelActiveFfmpegRender,
   renderTimelineWithFfmpeg,
 } from '../render/ffmpegEngine';
-import { getAuthService } from '../auth/authService';
+import { getAuthService, updateCloudUserProfile } from '../auth/authService';
+import {
+  deleteCloudWorkspace,
+  loadCloudWorkspace,
+  saveCloudWorkspace,
+} from '../services/cloudSyncService';
 import {
   loadProjectsPersistent,
   loadStoredMediaAssets,
@@ -59,6 +64,7 @@ import {
   PendingVerification,
   SavedProjectSummary,
   UserAccount,
+  UserPreferences,
 } from '../types/authAndProjects';
 import {
   AiSubMode,
@@ -253,12 +259,36 @@ function loadInitialSavedProjects(assets: MediaAsset[]): SavedProjectSummary[] {
 
 export type ActiveMobileSheet = 'none' | 'ai' | 'clone' | 'media' | 'inspector' | 'export';
 
+const PREFS_STORAGE_KEY = 'vela_user_prefs_v1';
+
+const DEFAULT_USER_PREFERENCES: UserPreferences = {
+  defaultAspectRatio: '16:9',
+  defaultCaptionPreset: 'tiktok-storyteller',
+  defaultModelId: 'vela-core',
+  autoClarity: true,
+  autoDucking: true,
+  cloudAutoSync: true,
+};
+
+function loadInitialUserPreferences(): UserPreferences {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return DEFAULT_USER_PREFERENCES;
+    return { ...DEFAULT_USER_PREFERENCES, ...(JSON.parse(raw) as Partial<UserPreferences>) };
+  } catch {
+    return DEFAULT_USER_PREFERENCES;
+  }
+}
+
 export interface EditorState {
   // Multi-view app navigation & auth
   currentRoute: AppRoute;
   currentUser: UserAccount | null;
   pendingVerification: PendingVerification | null;
   authMode: 'signin' | 'signup';
+  userPreferences: UserPreferences;
+  cloudSyncStatus: 'synced' | 'syncing' | 'local-only' | 'error';
+  lastCloudSyncAt: number | null;
   savedProjects: SavedProjectSummary[];
   currentProjectId: string;
 
@@ -376,6 +406,11 @@ export interface EditorState {
   saveCurrentProjectToHub: (capturedThumb?: string) => void;
   triggerAutoSave: () => void;
   hydrateFromPersistentStorage: () => Promise<void>;
+  updateUserProfile: (patch: { name?: string; avatarUrl?: string }) => Promise<void>;
+  updateUserPreferences: (patch: Partial<UserPreferences>) => void;
+  syncWorkspaceToCloud: () => Promise<boolean>;
+  pullWorkspaceFromCloud: () => Promise<boolean>;
+  clearLocalStudioData: () => Promise<void>;
 
   // Studio UI Toggles
   setProjectName: (name: string) => void;
@@ -444,6 +479,7 @@ export interface EditorState {
   toggleDnaDomain: (domain: 'pacing' | 'motion' | 'color' | 'captions' | 'audio') => void;
   setMatchIntensity: (v: number) => void;
   applyActiveStyleDna: () => Promise<void>;
+  runCompleteReferenceCut: () => Promise<void>;
   saveActiveStyleDnaToVault: () => void;
   loadVaultPresetAsActive: (dna: StyleDNABlueprint) => void;
 
@@ -490,6 +526,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   currentUser: initialSession,
   pendingVerification: null,
   authMode: 'signup',
+  userPreferences: loadInitialUserPreferences(),
+  cloudSyncStatus: initialSession && !initialSession.isGuest ? 'synced' : 'local-only',
+  lastCloudSyncAt: null,
   savedProjects: loadInitialSavedProjects(initialAssets),
   currentProjectId: 'proj-keynote-launch',
 
@@ -661,8 +700,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       currentUser: verifiedUser,
       pendingVerification: null,
+      cloudSyncStatus: 'syncing',
       currentRoute: 'hub',
     });
+    await get().pullWorkspaceFromCloud();
+    await get().syncWorkspaceToCloud();
   },
 
   resendVerificationEmail: async () => {
@@ -684,8 +726,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       currentUser: res.user,
       pendingVerification: null,
+      cloudSyncStatus: 'syncing',
       currentRoute: 'hub',
     });
+    await get().pullWorkspaceFromCloud();
   },
 
   signInWithGoogle: async (profileOverride) => {
@@ -693,8 +737,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({
       currentUser: user,
       pendingVerification: null,
+      cloudSyncStatus: 'syncing',
       currentRoute: 'hub',
     });
+    const pulled = await get().pullWorkspaceFromCloud();
+    if (!pulled) {
+      await get().syncWorkspaceToCloud();
+    }
   },
 
   signOutUser: async () => {
@@ -865,6 +914,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         : [updatedItem, ...state.savedProjects];
     saveProjectsPersistent(nextList).catch(() => {});
     set({ savedProjects: nextList, saveStatus: 'saved' });
+    const stateAfter = get();
+    if (
+      stateAfter.currentUser &&
+      !stateAfter.currentUser.isGuest &&
+      stateAfter.currentUser.emailVerified &&
+      stateAfter.userPreferences.cloudAutoSync
+    ) {
+      void stateAfter.syncWorkspaceToCloud();
+    }
   },
 
   triggerAutoSave: () => {
@@ -873,6 +931,116 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     autoSaveTimer = setTimeout(() => {
       get().saveCurrentProjectToHub();
     }, 650);
+  },
+
+  updateUserProfile: async (patch) => {
+    const user = get().currentUser;
+    if (!user) return;
+    const updatedCloud = await updateCloudUserProfile(user.email, patch);
+    set((s) => ({
+      currentUser: updatedCloud || (s.currentUser ? { ...s.currentUser, ...patch } : null),
+    }));
+  },
+
+  updateUserPreferences: (patch) => {
+    const next = { ...get().userPreferences, ...patch };
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage error
+    }
+    set((s) => ({
+      userPreferences: next,
+      selectedEngineModel: patch.defaultModelId ?? s.selectedEngineModel,
+      audioClarityEnabled: patch.autoClarity ?? s.audioClarityEnabled,
+      autoDuckingEnabled: patch.autoDucking ?? s.autoDuckingEnabled,
+    }));
+    if (get().currentUser && !get().currentUser?.isGuest) {
+      void get().syncWorkspaceToCloud();
+    }
+  },
+
+  syncWorkspaceToCloud: async () => {
+    const s = get();
+    if (!s.currentUser || s.currentUser.isGuest || !s.currentUser.emailVerified) {
+      set({ cloudSyncStatus: 'local-only' });
+      return false;
+    }
+    set({ cloudSyncStatus: 'syncing' });
+    const res = await saveCloudWorkspace(s.currentUser.email, {
+      projects: s.savedProjects,
+      styleVault: s.styleVault,
+      preferences: s.userPreferences,
+      currentPlan: s.currentPlan,
+      billingInterval: s.billingInterval,
+    });
+    if (res.ok) {
+      set({ cloudSyncStatus: 'synced', lastCloudSyncAt: res.syncedAtMs || Date.now() });
+      return true;
+    }
+    set({ cloudSyncStatus: 'error' });
+    return false;
+  },
+
+  pullWorkspaceFromCloud: async () => {
+    const s = get();
+    if (!s.currentUser || s.currentUser.isGuest || !s.currentUser.emailVerified) return false;
+    set({ cloudSyncStatus: 'syncing' });
+    const cloud = await loadCloudWorkspace(s.currentUser.email);
+    if (!cloud) {
+      set({ cloudSyncStatus: 'local-only' });
+      return false;
+    }
+    set((prev) => {
+      const mergedProjects = new Map<string, SavedProjectSummary>();
+      for (const lp of prev.savedProjects) mergedProjects.set(lp.id, lp);
+      for (const cp of cloud.projects || []) {
+        const existing = mergedProjects.get(cp.id);
+        if (!existing || (cp.updatedAtMs || 0) >= (existing.updatedAtMs || 0)) {
+          mergedProjects.set(cp.id, cp);
+        }
+      }
+      const nextProjects = Array.from(mergedProjects.values()).sort(
+        (a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
+      );
+      const nextVault =
+        cloud.styleVault && cloud.styleVault.length > 0 ? cloud.styleVault : prev.styleVault;
+      const nextPrefs = cloud.preferences
+        ? { ...prev.userPreferences, ...cloud.preferences }
+        : prev.userPreferences;
+      saveProjectsPersistent(nextProjects).catch(() => {});
+      saveStyleVaultPersistent(nextVault).catch(() => {});
+      return {
+        savedProjects: nextProjects,
+        styleVault: nextVault,
+        userPreferences: nextPrefs,
+        currentPlan: cloud.currentPlan || prev.currentPlan,
+        billingInterval: cloud.billingInterval || prev.billingInterval,
+        cloudSyncStatus: 'synced',
+        lastCloudSyncAt: cloud.syncedAtMs || Date.now(),
+      };
+    });
+    return true;
+  },
+
+  clearLocalStudioData: async () => {
+    const s = get();
+    if (s.currentUser && !s.currentUser.isGuest) {
+      await deleteCloudWorkspace(s.currentUser.email);
+    }
+    try {
+      localStorage.removeItem(PROJECTS_STORAGE_KEY);
+      localStorage.removeItem(PREFS_STORAGE_KEY);
+      localStorage.removeItem('vela_daily_cuts_v1');
+    } catch {
+      // Ignore storage error
+    }
+    set({
+      savedProjects: loadInitialSavedProjects(initialAssets),
+      userPreferences: DEFAULT_USER_PREFERENCES,
+      cloudSyncStatus: 'local-only',
+      lastCloudSyncAt: null,
+    });
   },
 
   hydrateFromPersistentStorage: async () => {
@@ -918,6 +1086,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           styleVault: storedStyles && storedStyles.length > 0 ? storedStyles : s.styleVault,
         };
       });
+      await get().pullWorkspaceFromCloud();
     } catch {
       // Safe fallback to defaults
     }
@@ -1737,6 +1906,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       { audioClarity: state.audioClarityEnabled, autoDucking: state.autoDuckingEnabled }
     );
     state.triggerAutoSave();
+  },
+
+  runCompleteReferenceCut: async () => {
+    await get().scanReferenceStyleDna();
+    if (get().activeStyleDna) {
+      await get().applyActiveStyleDna();
+    }
   },
 
   saveActiveStyleDnaToVault: () => {

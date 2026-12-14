@@ -9,7 +9,7 @@ export interface PlanDefinition {
   name: string;
   monthlyEur: number;
   yearlyPerMonthEur: number;
-  dailyCutLimit: number; // Infinity for unlimited
+  dailyCutLimit: number;
   maxVideoMinutes: number;
   maxExportResolution: '720p' | '1080p' | '4k';
   maxExportFps: 30 | 60;
@@ -27,6 +27,12 @@ export interface StudioModelSpec {
   label: string;
   tier: PlanTier;
   provider: 'local-dsp' | 'gemini';
+  speedRating: 1 | 2 | 3 | 4 | 5;
+  qualityRating: 1 | 2 | 3 | 4 | 5;
+  speedClass: {
+    de: string;
+    en: string;
+  };
   badge: {
     de: string;
     en: string;
@@ -54,18 +60,18 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
     highlightColor: '#EDEDED',
     features: {
       de: [
-        'Großzügiges Gratis-Kontingent (60 Schnitte / Tag)',
-        'Vela Core v2 (Audio-DSP + Vision) & Vela Fast / Standard',
-        'Upload von Videos, Bildern (PNG/JPG/WebP) & Musik',
-        'Animierte Bildeinblendungen & wortgenaue Untertitel',
-        'Sidechain Auto-Ducking (−14 LUFS) & FFmpeg 1080p 30fps ohne Wasserzeichen',
+        'Großzügiger Start: 60 komplette Schnitte pro Tag',
+        '3 Modelle inklusive: Vela Drift 1.0, Pulse 1.1 & Sol 1.2',
+        'Videos, mehrere Bilder (PNG/JPG/WebP) & Musik hochladen',
+        'Cloud-Synchronisation deiner Projekte über alle Geräte',
+        '1080p 30fps MP4-Export ohne Wasserzeichen',
       ],
       en: [
-        'Generous free allowance (60 cuts / day)',
-        'Vela Core v2 (Audio DSP + Vision) & Vela Fast / Standard models',
-        'Upload videos, images (PNG/JPG/WebP) & music in Studio Console',
-        'Animated image overlays & word-synced subtitles',
-        'Sidechain auto-ducking (−14 LUFS) & watermark-free FFmpeg 1080p 30fps',
+        'Generous start: 60 complete edits per day',
+        '3 models included: Vela Drift 1.0, Pulse 1.1 & Sol 1.2',
+        'Upload videos, multiple images & music directly in Studio',
+        'Cross-device Cloud Sync for your project library',
+        '1080p 30fps MP4 export with zero watermarks',
       ],
     },
   },
@@ -83,18 +89,18 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
     highlightColor: '#0070F3',
     features: {
       de: [
-        'Alles aus Free + +2 stärkere Modelle (Vela Pro & Vela Reasoning)',
-        '5× höheres Tageslimit (300 Schnitte / Tag) & Videos bis 45 Min.',
-        'Vollständige Match-My-Cut Stil-Klone unbegrenzt speichern',
-        'Automatisches Cold-Open Hook-Scoring & Beat-Sync-Schnitt',
-        '1080p 60fps & 4K 30fps FFmpeg-Master Export',
+        'Alles aus Free + Hoch-Klasse: Vela Astra 2.0 & Lyra 2.1',
+        '5× höheres Limit (300 Schnitte / Tag) & Clips bis 45 Min.',
+        'Präzisester Satz-Bild-Abgleich & erweiterte Bildgenerierung',
+        'Vollständige Referenz-Cuts & eigene Stil-Profile speichern',
+        '1080p 60fps & 4K 30fps Master-Export via FFmpeg',
       ],
       en: [
-        'Everything in Free + 2 stronger models (Vela Pro & Vela Reasoning)',
-        '5× higher daily limits (300 cuts / day) & videos up to 45 min',
-        'Unlimited saved Reference Style profiles (Match My Cut)',
-        'Automated Cold-Open Hook extraction & musical beat-sync cuts',
-        '1080p 60fps & 4K 30fps FFmpeg Master Export',
+        'Everything in Free + High tier: Vela Astra 2.0 & Lyra 2.1',
+        '5× higher daily allowance (300 edits/day) & videos up to 45 min',
+        'Tighter sentence-to-image placement & image generation',
+        'Save unlimited complete Reference Cuts & style presets',
+        '1080p 60fps & 4K 30fps Master export via FFmpeg',
       ],
     },
   },
@@ -112,18 +118,18 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
     highlightColor: '#7928CA',
     features: {
       de: [
-        'Schaltet das Flaggschiff-Modell frei: Vela Ultra (1M Kontexttiefe)',
-        'High-Volume-Limits (unbegrenzter Alltagseinsatz, Clips bis 2 Std.)',
-        'Multi-Clip-Assembly & Batch-Schnitt für lange Projekte',
-        '4K 60fps Hardware-Master über FFmpeg & natives Windows-Desktop-Paket',
-        'Kommerzielle Produktions-Lizenz & Prioritäts-Queue',
+        'Schaltet das Flaggschiff frei: Vela Nova 2.5 (Sehr Hoch)',
+        'Maximale Gründlichkeit & 1M-Kontext für lange Produktionen (bis 2 Std.)',
+        'Cloud-Workspace ohne Limit + natives Windows-Programm (.exe)',
+        '4K 60fps Studio-Master mit Sidechain-Audio & libass-Untertiteln',
+        'Volle kommerzielle Produktionslizenz',
       ],
       en: [
-        'Unlocks the flagship model: Vela Ultra (1M context depth)',
-        'High-volume production limits (videos up to 2 hours)',
-        'Multi-clip sequence assembly & batch cutting',
-        '4K 60fps Master export via FFmpeg WebAssembly or native Windows app',
-        'Full commercial production license & priority queue',
+        'Unlocks the flagship tier: Vela Nova 2.5 (Maximum)',
+        'Maximum accuracy & 1M context depth for long-form edits (up to 2 hrs)',
+        'Priority Cloud Sync + native Windows desktop app (.exe)',
+        '4K 60fps Studio Master with sidechain audio & libass captions',
+        'Full commercial production license',
       ],
     },
   },
@@ -132,68 +138,86 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
 export const STUDIO_MODELS: StudioModelSpec[] = [
   {
     id: 'vela-core',
-    label: 'Vela Core v2',
+    label: 'Vela Drift 1.0',
     tier: 'free',
     provider: 'local-dsp',
-    badge: { de: 'Kostenlos · Lokal', en: 'Free · On-Device' },
+    speedRating: 5,
+    qualityRating: 3,
+    speedClass: { de: 'Sofort · Lokal', en: 'Instant · Local' },
+    badge: { de: 'Free · Lokal', en: 'Free · On-Device' },
     description: {
-      de: 'Eigene Audio-DSP + Vision Engine ohne API-Limit',
-      en: 'Built-in Audio DSP + Vision engine with zero rate limits',
+      de: 'Rechnet direkt auf deinem Gerät: extrem schnell, ohne Wartezeit und ohne Limit.',
+      en: 'Runs directly on your device: zero wait time and unlimited daily cuts.',
     },
   },
   {
     id: 'gemini-3.5-flash-lite',
-    label: 'Vela Fast',
+    label: 'Vela Pulse 1.1',
     tier: 'free',
     provider: 'gemini',
-    badge: { de: 'Free Tier · Ultra-Fast', en: 'Free Tier · Ultra-Fast' },
+    speedRating: 5,
+    qualityRating: 2,
+    speedClass: { de: 'Schnell', en: 'Fast' },
+    badge: { de: 'Free · Schnell', en: 'Free · Fast' },
     description: {
-      de: 'Blitzschneller Schnittplan auf Gemini-Basis',
-      en: 'Sub-second cut planning for rapid short-form reels',
+      de: 'Höchste Geschwindigkeit für schnelle Rohschnitte, weniger Tiefenprüfung.',
+      en: 'Top speed for instant rough cuts with lighter scene reasoning.',
     },
   },
   {
     id: 'gemini-4-hydrogen',
-    label: 'Vela Standard',
+    label: 'Vela Sol 1.2',
     tier: 'free',
     provider: 'gemini',
-    badge: { de: 'Free Tier · Empfohlen', en: 'Free Tier · Recommended' },
+    speedRating: 4,
+    qualityRating: 3,
+    speedClass: { de: 'Mittel · Standard', en: 'Balanced' },
+    badge: { de: 'Free · Standard', en: 'Free · Standard' },
     description: {
-      de: 'Ausgewogene multimodale Video-, Bild- & Sprachanalyse',
-      en: 'Balanced multimodal video, image & speech understanding',
+      de: 'Ausgewogene Mitte aus Tempo, sicherem Sprach-Timing und soliden Bildeinblendungen.',
+      en: 'Balanced mix of speed, speech timing, and reliable image overlays.',
     },
   },
   {
     id: 'gemini-4-neon',
-    label: 'Vela Pro',
+    label: 'Vela Astra 2.0',
     tier: 'pro',
     provider: 'gemini',
-    badge: { de: 'Pro · Schnelle Regie', en: 'Pro · High Speed' },
+    speedRating: 3,
+    qualityRating: 4,
+    speedClass: { de: 'Hoch', en: 'High' },
+    badge: { de: 'Pro · Hoch', en: 'Pro · High' },
     description: {
-      de: 'Präzisere Pausen-, Hook- und Overlay-Erkennung',
-      en: 'Tighter pause trimming, hook pacing & overlay sync',
+      de: 'Deutlich präzisere Pausen-, Geschwindigkeits- & Satz-zu-Bild-Ausrichtung.',
+      en: 'Significantly tighter pause removal, speed curves, and sentence-level overlays.',
     },
   },
   {
     id: 'gemini-4-argon',
-    label: 'Vela Reasoning',
+    label: 'Vela Lyra 2.1',
     tier: 'pro',
     provider: 'gemini',
-    badge: { de: 'Pro · Tiefe Struktur', en: 'Pro · Deep Structure' },
+    speedRating: 2,
+    qualityRating: 4,
+    speedClass: { de: 'Hoch · Gründlich', en: 'High · Deep' },
+    badge: { de: 'Pro · Gründlich', en: 'Pro · Deep' },
     description: {
-      de: 'Komplexe Dramaturgie, B-Roll-Timing & Stil-Matching',
-      en: 'Storyline structuring, B-roll timing & style matching',
+      de: 'Nimmt sich mehr Prüfzeit für komplexe Regie-Anweisungen und mehrere Bilder.',
+      en: 'Dedicated analytical pass for complex multi-directive prompts and storytelling.',
     },
   },
   {
     id: 'gemini-4-carbon',
-    label: 'Vela Ultra',
+    label: 'Vela Nova 2.5',
     tier: 'studio',
     provider: 'gemini',
-    badge: { de: 'Studio · Flaggschiff', en: 'Studio · Flagship' },
+    speedRating: 2,
+    qualityRating: 5,
+    speedClass: { de: 'Sehr Hoch · Maximum', en: 'Maximum' },
+    badge: { de: 'Studio · Maximum', en: 'Studio · Max' },
     description: {
-      de: 'Maximale Kontexttiefe (1M Tokens) für ganze Folgen & Master-Cuts',
-      en: 'Maximum 1M-token reasoning for long-form episodes & multi-clip cuts',
+      de: 'Langsamer, aber kompromisslos exakt: tiefste Analyse von jedem Wort, Schnitt & Bild.',
+      en: 'Slower but uncompromisingly accurate: deepest frame, speech & multi-image precision.',
     },
   },
 ];
@@ -251,10 +275,6 @@ export interface StripeCheckoutResponse {
   message?: string;
 }
 
-/**
- * Initiates a real Stripe Checkout session via our Vercel serverless API
- * (`/api/stripe-checkout`), or falls back to configured Stripe Payment Links.
- */
 export async function startStripeSubscriptionCheckout(
   tier: Exclude<PlanTier, 'free'>,
   interval: BillingInterval,
@@ -265,15 +285,20 @@ export async function startStripeSubscriptionCheckout(
     return { url: directLink, mode: 'payment-link' };
   }
 
+  const base =
+    typeof window !== 'undefined' && (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+      ? ''
+      : 'https://vela-studio-ten.vercel.app';
+
   try {
-    const res = await fetch('/api/stripe-checkout', {
+    const res = await fetch(`${base}/api/stripe-checkout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         plan: tier,
         interval,
         email: customerEmail,
-        origin: typeof window !== 'undefined' ? window.location.origin : '',
+        origin: typeof window !== 'undefined' ? window.location.origin : 'https://vela-studio-ten.vercel.app',
       }),
     });
     const data = (await res.json()) as StripeCheckoutResponse;
@@ -282,15 +307,12 @@ export async function startStripeSubscriptionCheckout(
     }
     return {
       mode: 'unconfigured',
-      message:
-        data.message ||
-        'Stripe-Checkout ist vorbereitet. Trage STRIPE_SECRET_KEY & Price-IDs in Vercel ein oder verbinde dein Stripe-Konto.',
+      message: data.message || 'Stripe Checkout ist noch nicht verbunden.',
     };
   } catch {
     return {
       mode: 'unconfigured',
-      message:
-        'Stripe-Checkout API wartet auf STRIPE_SECRET_KEY / Price-IDs in den Vercel-Umgebungsvariablen.',
+      message: 'Checkout-Endpunkt auf Vercel konfigurieren (STRIPE_SECRET_KEY), um Live-Abos zu starten.',
     };
   }
 }

@@ -59,17 +59,19 @@ export function useCustomBrandAssets() {
 interface VelaBrandLogoProps {
   className?: string;
   imgClassName?: string;
+  inverted?: boolean;
 }
 
 export const VelaBrandLogo: React.FC<VelaBrandLogoProps> = ({
   className = 'w-4 h-4',
   imgClassName = 'w-full h-full object-contain',
+  inverted = false,
 }) => {
   const { logoUrl } = useCustomBrandAssets();
   if (logoUrl) {
     return <img src={logoUrl} alt="Vela" className={imgClassName} />;
   }
-  return <VelaLogo className={className} />;
+  return <VelaLogo className={className} inverted={inverted} />;
 };
 
 /** Architectural `+` crosshair marker used at grid intersections on vercel.com. */

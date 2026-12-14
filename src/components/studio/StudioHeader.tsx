@@ -197,6 +197,15 @@ export const StudioHeader: React.FC = () => {
           </button>
 
           <button
+            onClick={() => setRoute('account')}
+            title={t('navAccount')}
+            aria-label={t('navAccount')}
+            className="hidden lg:inline-flex vercel-btn-secondary rounded-[8px] px-2.5 h-9 items-center font-medium text-[11.5px] text-[#EDEDED] hover:text-white whitespace-nowrap shrink-0"
+          >
+            {t('navAccount')}
+          </button>
+
+          <button
             onClick={() => setApiModalOpen(true)}
             title={t('settingsTitle')}
             aria-label="Settings"
@@ -208,7 +217,7 @@ export const StudioHeader: React.FC = () => {
               }`}
             />
             <span className="hidden xl:inline">
-              {geminiConfig.connected ? 'Cloud' : 'Vela Core'}
+              {geminiConfig.connected ? 'Cloud' : 'Drift 1.0'}
             </span>
             <Settings className="w-3.5 h-3.5 xl:hidden" />
           </button>

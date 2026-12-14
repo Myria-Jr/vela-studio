@@ -8,7 +8,7 @@ import { LiquidVelaPrism } from '../ui/LiquidVelaPrism';
 
 interface RefractedNode {
   id: string;
-  code: string;
+  num: string;
   color: string;
   glow: string;
   icon: React.FC<{ className?: string }>;
@@ -33,57 +33,57 @@ interface RefractedNode {
 const CAPABILITY_NODES: RefractedNode[] = [
   {
     id: 'autocut',
-    code: '01 · DSP CUT',
+    num: '01',
     color: '#0070F3',
-    glow: 'rgba(0, 112, 243, 0.28)',
+    glow: 'rgba(0, 112, 243, 0.24)',
     icon: Sliders,
     titleKey: 'capCutTitle',
     descKey: 'capCutDesc',
     presetPrompt:
-      'Schneide alle Sprechpausen und kurzen Versprecher sauber mit Atem-Polster heraus und setze einen starken Cold-Open Hook an den Anfang.',
+      'Schneide alle Sprechpausen und kurzen Versprecher sauber mit Atem-Polster heraus und setze einen starken Einstieg.',
     mode: 'prompt',
   },
   {
     id: 'overlays',
-    code: '02 · OVERLAYS',
+    num: '02',
     color: '#00DFD8',
-    glow: 'rgba(0, 223, 216, 0.26)',
+    glow: 'rgba(0, 223, 216, 0.22)',
     icon: ImageIcon,
     titleKey: 'capOverlayTitle',
     descKey: 'capOverlayDesc',
     presetPrompt:
-      'Platziere alle hochgeladenen Bilder an inhaltlich passenden Stellen im Gesagten mit sanftem Pop-In und Ken-Burns-Bewegung.',
+      'Platziere alle hochgeladenen Bilder an inhaltlich passenden Stellen im Gesagten mit weichem Pop-In und Ken-Burns-Bewegung.',
     mode: 'prompt',
   },
   {
     id: 'subtitles',
-    code: '03 · LIBASS SUBS',
+    num: '03',
     color: '#7928CA',
-    glow: 'rgba(121, 40, 202, 0.28)',
+    glow: 'rgba(121, 40, 202, 0.24)',
     icon: Captions,
     titleKey: 'capSubTitle',
     descKey: 'capSubDesc',
     presetPrompt:
-      'Erzeuge wortgenaue TikTok-Untertitel mit aktiver Wort-Hervorhebung passend zu jedem Satz.',
+      'Erzeuge wortgenaue Untertitel mit aktiver Wort-Hervorhebung passend zu jedem Satz.',
     mode: 'prompt',
   },
   {
     id: 'audio',
-    code: '04 · SIDECHAIN',
+    num: '04',
     color: '#FF0080',
-    glow: 'rgba(255, 0, 128, 0.25)',
+    glow: 'rgba(255, 0, 128, 0.22)',
     icon: Volume2,
     titleKey: 'capAudioTitle',
     descKey: 'capAudioDesc',
     presetPrompt:
-      'Hebe meine Stimme mit Clarity-EQ hervor, lege die Musik leise darunter (-16 dB) und aktiviere automatisches Ducking.',
+      'Hebe meine Stimme klar hervor, lege die Musik dezent darunter (-16 dB) und senke sie beim Sprechen weich ab.',
     mode: 'prompt',
   },
   {
     id: 'match',
-    code: '05 · MATCH CUT',
+    num: '05',
     color: '#FF4D4D',
-    glow: 'rgba(255, 77, 77, 0.25)',
+    glow: 'rgba(255, 77, 77, 0.22)',
     icon: Layers,
     titleKey: 'capMatchTitle',
     descKey: 'capMatchDesc',
@@ -92,9 +92,9 @@ const CAPABILITY_NODES: RefractedNode[] = [
   },
   {
     id: 'ffmpeg',
-    code: '06 · FFMPEG 4K',
+    num: '06',
     color: '#F5A623',
-    glow: 'rgba(245, 166, 35, 0.25)',
+    glow: 'rgba(245, 166, 35, 0.22)',
     icon: Film,
     titleKey: 'capRenderTitle',
     descKey: 'capRenderDesc',
@@ -137,79 +137,60 @@ export const InteractiveVercelPrism: React.FC = () => {
     >
       <GridCrosshair className="hidden sm:block absolute -top-[7px] left-1/2 -translate-x-1/2" />
 
-      {/* Center Interactive Prism Chamber */}
-      <div className="relative px-4 sm:px-10 py-8 sm:py-10 flex flex-col items-center justify-center">
-        {/* Background monochrome grid + optional refracted spectral glow */}
+      {/* Borderless Floating Liquid-Water Vela Split Triangle (Zero surrounding square, zero hint text pills) */}
+      <div className="relative px-4 sm:px-10 py-8 sm:py-12 flex flex-col items-center justify-center">
+        {/* Ambient radial mist */}
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none transition-opacity duration-500"
+          className="absolute inset-0 pointer-events-none transition-opacity duration-700"
           style={{
-            opacity: activated ? 1 : 0.25,
+            opacity: activated ? 1 : 0.35,
             background: activated
-              ? 'radial-gradient(ellipse 65% 55% at 50% 42%, rgba(0,112,243,0.16), rgba(121,40,202,0.14) 36%, rgba(255,0,128,0.10) 62%, transparent 82%)'
-              : 'radial-gradient(ellipse 45% 45% at 50% 45%, rgba(255,255,255,0.06), transparent 72%)',
+              ? 'radial-gradient(ellipse 64% 58% at 50% 48%, rgba(0,112,243,0.16), rgba(121,40,202,0.13) 38%, rgba(255,0,128,0.09) 62%, transparent 82%)'
+              : 'radial-gradient(ellipse 46% 46% at 50% 48%, rgba(255,255,255,0.055), transparent 72%)',
           }}
         />
 
-        {/* Incoming White Light Beam into Center Triangle */}
+        {/* Delicate vertical hairline beam into apex */}
         <div
           aria-hidden="true"
-          className="w-px h-6 mb-2 transition-all duration-500"
+          className="w-px h-8 mb-1 transition-all duration-500"
           style={{
             background: activated
-              ? 'linear-gradient(180deg, rgba(255,255,255,0) 0%, #FFFFFF 100%)'
-              : 'linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.35) 100%)',
+              ? 'linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.9) 100%)'
+              : 'linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.28) 100%)',
           }}
         />
 
-        {/* Clickable Central Vela Split-Triangle Prism with Live Liquid Glass Water on Left Blade */}
         <button
           type="button"
           onClick={() => setActivated((v) => !v)}
           aria-pressed={activated}
-          aria-label={activated ? t('prismReset') : t('prismHintClosed')}
-          className="group relative flex flex-col items-center focus:outline-none z-10 cursor-pointer"
+          aria-label={activated ? t('prismReset') : t('navWorkflows')}
+          data-testid="vela-interactive-prism"
+          className="group relative flex items-center justify-center focus:outline-none z-10 cursor-pointer"
         >
-          <div className="relative w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center">
-            {/* Ambient ring */}
-            <div
-              className="absolute inset-1 rounded-full transition-all duration-500 blur-2xl"
-              style={{
-                background: activated
-                  ? 'conic-gradient(from 180deg, #0070F3, #00DFD8, #7928CA, #FF0080, #FF4D4D, #F5A623, #0070F3)'
-                  : 'rgba(255, 255, 255, 0.08)',
-                opacity: activated ? 0.55 : 0.35,
-              }}
-            />
+          {/* Floating ambient prism aura without any square frame */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-2 rounded-full blur-3xl transition-all duration-500 pointer-events-none"
+            style={{
+              background: activated
+                ? 'conic-gradient(from 180deg, #0070F3, #00DFD8, #7928CA, #FF0080, #FF4D4D, #F5A623, #0070F3)'
+                : 'radial-gradient(circle, rgba(255,255,255,0.12), transparent 70%)',
+              opacity: activated ? 0.58 : 0.42,
+            }}
+          />
 
-            {/* Architectural outer reticle + Liquid-Glass-Water Vela Split Triangle */}
-            <div
-              className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-[22px] bg-[#050505]/90 backdrop-blur-xl border flex items-center justify-center transition-all duration-300 group-hover:scale-[1.03] active:scale-[0.98] ${
-                activated
-                  ? 'border-white/40 shadow-[0_0_50px_-10px_rgba(255,255,255,0.35)]'
-                  : 'border-white/[0.18] group-hover:border-white/40'
-              }`}
-            >
-              <LiquidVelaPrism activated={activated} sizeClass="w-22 h-22 sm:w-24 sm:h-24" />
-            </div>
+          <div className="relative transition-transform duration-300 ease-out group-hover:scale-[1.03] active:scale-[0.98]">
+            <LiquidVelaPrism
+              activated={activated}
+              sizeClass="w-36 h-36 sm:w-44 sm:h-44"
+            />
           </div>
-
-          <span
-            className={`mt-4 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border font-mono text-[11px] transition-all ${
-              activated
-                ? 'bg-white text-black border-white font-semibold'
-                : 'bg-[#0A0A0A] text-[#EDEDED] border-white/[0.16] group-hover:border-white/40'
-            }`}
-          >
-            <span
-              className="w-2 h-2 rounded-full transition-colors"
-              style={{ backgroundColor: activated ? '#0070F3' : '#EDEDED' }}
-            />
-            <span>{activated ? t('prismHintOpen') : t('prismHintClosed')}</span>
-          </span>
         </button>
 
-        {/* Outgoing 6-Ray Spectral Light Rail Matrix (illuminated when clicked) */}
+        {/* Spectrum Refraction Rays (visible only when activated) */}
         <AnimatePresence>
           {activated && (
             <motion.div
@@ -217,83 +198,107 @@ export const InteractiveVercelPrism: React.FC = () => {
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-              className="w-full overflow-hidden mt-8"
+              className="w-full max-w-[1040px] mt-4 relative overflow-hidden"
             >
-              {/* Multi-spectrum SVG light fan connecting prism apex to grid */}
-              <div className="hidden md:block w-full h-12 relative -mb-px" aria-hidden="true">
-                <svg viewBox="0 0 1200 60" preserveAspectRatio="none" className="w-full h-full">
-                  {CAPABILITY_NODES.map((node, idx) => {
-                    const targetX = 100 + idx * 200;
-                    return (
-                      <motion.path
-                        key={node.id}
-                        d={`M 600 0 C 600 32, ${targetX} 26, ${targetX} 60`}
-                        fill="none"
-                        stroke={node.color}
-                        strokeWidth="1.6"
-                        strokeOpacity="0.85"
-                        strokeDasharray="720"
-                        initial={{ strokeDashoffset: 720, opacity: 0 }}
-                        animate={{ strokeDashoffset: 0, opacity: 0.9 }}
-                        transition={{ duration: 0.45, delay: idx * 0.04 }}
-                      />
-                    );
-                  })}
-                </svg>
-              </div>
-
-              {/* 6 Interactive Refracted Capability Modules */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 border border-white/[0.10] rounded-[12px] overflow-hidden bg-black/90 divide-y sm:divide-y-0 sm:grid-flow-row">
-                {CAPABILITY_NODES.map((node, idx) => {
-                  const Icon = node.icon;
-                  return (
-                    <motion.button
-                      key={node.id}
-                      type="button"
-                      onClick={() => handleLaunchNode(node)}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: 0.06 + idx * 0.04, duration: 0.3 }}
-                      style={{
-                        boxShadow: `inset 0 2px 0 0 ${node.color}`,
-                      }}
-                      className="text-left p-5 sm:p-6 border-b border-r border-white/[0.08] hover:bg-white/[0.04] transition group flex flex-col justify-between gap-4 relative"
-                    >
-                      <div className="space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="font-mono text-[10.5px] font-semibold tracking-wider"
-                            style={{ color: node.color }}
-                          >
-                            {node.code}
-                          </span>
-                          <div
-                            className="w-8 h-8 rounded-[8px] flex items-center justify-center border border-white/[0.12] bg-[#0A0A0A]"
-                            style={{ boxShadow: `0 0 20px -4px ${node.glow}` }}
-                          >
-                            <Icon className="w-4 h-4 text-white" />
-                          </div>
-                        </div>
-                        <h3 className="text-[16px] font-semibold text-white tracking-[-0.02em]">
-                          {t(node.titleKey)}
-                        </h3>
-                        <p className="text-[12.5px] text-[#888888] leading-relaxed">
-                          {t(node.descKey)}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1 font-mono text-[11px] text-[#EDEDED] group-hover:translate-x-0.5 transition-transform">
-                        <span>{t('prismStartWorkflow')}</span>
-                        <ArrowUpRight className="w-3.5 h-3.5" style={{ color: node.color }} />
-                      </div>
-                    </motion.button>
-                  );
-                })}
-              </div>
+              <svg
+                viewBox="0 0 1000 54"
+                preserveAspectRatio="none"
+                className="w-full h-11 sm:h-14 hidden md:block"
+                aria-hidden="true"
+              >
+                {[
+                  { x2: 83, c: '#0070F3' },
+                  { x2: 250, c: '#00DFD8' },
+                  { x2: 416, c: '#7928CA' },
+                  { x2: 583, c: '#FF0080' },
+                  { x2: 750, c: '#FF4D4D' },
+                  { x2: 916, c: '#F5A623' },
+                ].map((ray, i) => (
+                  <motion.path
+                    key={ray.c}
+                    d={`M 500 0 C 500 28, ${ray.x2} 22, ${ray.x2} 54`}
+                    fill="none"
+                    stroke={ray.c}
+                    strokeWidth="1.4"
+                    strokeOpacity="0.82"
+                    strokeDasharray="720"
+                    initial={{ strokeDashoffset: 720, opacity: 0 }}
+                    animate={{ strokeDashoffset: 0, opacity: 0.85 }}
+                    transition={{ duration: 0.45, delay: i * 0.03 }}
+                  />
+                ))}
+              </svg>
             </motion.div>
           )}
         </AnimatePresence>
       </div>
+
+      {/* Interactive 6-Capability Architectural Grid */}
+      <AnimatePresence>
+        {activated && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:gap-px bg-white/[0.07]"
+          >
+            {CAPABILITY_NODES.map((node, idx) => {
+              const Icon = node.icon;
+              return (
+                <motion.button
+                  key={node.id}
+                  type="button"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.04 * idx, duration: 0.26 }}
+                  onClick={() => handleLaunchNode(node)}
+                  className="group relative bg-[#040405] hover:bg-[#0A0A0D] p-6 sm:p-7 text-left flex flex-col justify-between gap-4 transition-colors overflow-hidden"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 inset-x-0 h-[1.5px] opacity-75 group-hover:opacity-100 transition-opacity"
+                    style={{
+                      background: `linear-gradient(90deg, ${node.color}, transparent 85%)`,
+                    }}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-12 -left-12 w-36 h-36 rounded-full blur-2xl opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"
+                    style={{ background: node.glow }}
+                  />
+
+                  <div className="relative z-10 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="font-mono text-[10.5px] font-medium tracking-[0.12em]"
+                        style={{ color: node.color }}
+                      >
+                        {node.num}
+                      </span>
+                      <div className="w-8 h-8 rounded-[8px] bg-white/[0.04] border border-white/[0.09] flex items-center justify-center text-[#EDEDED]">
+                        <Icon className="w-4 h-4" />
+                      </div>
+                    </div>
+
+                    <h3 className="text-[15.5px] font-semibold text-white tracking-[-0.02em]">
+                      {t(node.titleKey)}
+                    </h3>
+                    <p className="text-[12.5px] text-[#888888] leading-relaxed">
+                      {t(node.descKey)}
+                    </p>
+                  </div>
+
+                  <div className="relative z-10 flex items-center gap-1.5 text-[12px] font-medium text-[#A1A1A1] group-hover:text-white transition-colors pt-1">
+                    <span>{t('prismStartWorkflow')}</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </div>
+                </motion.button>
+              );
+            })}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 };

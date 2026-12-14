@@ -14,6 +14,7 @@ import { HelpShortcutsModal } from './components/tutorial/HelpShortcutsModal';
 import { InteractiveTutorial } from './components/tutorial/InteractiveTutorial';
 import { PrivacyNoticeBanner } from './components/ui/PrivacyNoticeBanner';
 import { TactileCursor } from './components/ui/TactileCursor';
+import { AccountSettingsView } from './components/views/AccountSettingsView';
 import { AuthView } from './components/views/AuthView';
 import { LandingView } from './components/views/LandingView';
 import { LegalModal } from './components/views/LegalModal';
@@ -155,6 +156,18 @@ export function App() {
               className="w-full h-full"
             >
               <ProjectHubView />
+            </motion.div>
+          )}
+
+          {currentRoute === 'account' && (
+            <motion.div
+              key="route-account"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="w-full h-full"
+            >
+              <AccountSettingsView />
             </motion.div>
           )}
 

@@ -90,10 +90,12 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   const setMatchIntensity = useEditorStore((s) => s.setMatchIntensity);
   const applyActiveStyleDna = useEditorStore((s) => s.applyActiveStyleDna);
   const saveActiveStyleDnaToVault = useEditorStore((s) => s.saveActiveStyleDnaToVault);
+  const runCompleteReferenceCut = useEditorStore((s) => s.runCompleteReferenceCut);
   const setPrimaryRawVideo = useEditorStore((s) => s.setPrimaryRawVideo);
 
   const [expandedEdl, setExpandedEdl] = useState<Record<string, boolean>>({});
   const [savedToast, setSavedToast] = useState(false);
+  const [refMode, setRefMode] = useState<'complete' | 'modular'>('complete');
 
   const rawUploadRef = useRef<HTMLInputElement>(null);
   const refUploadRef = useRef<HTMLInputElement>(null);
@@ -190,8 +192,8 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
               />
               <span className="truncate">
                 {geminiConfig.connected
-                  ? 'Engine Online · FFmpeg Ready'
-                  : 'Vela Core v2 · Key in Settings'}
+                  ? 'Cloud Engine · FFmpeg Ready'
+                  : 'Vela Drift 1.0 · Lokal bereit'}
               </span>
             </button>
           </div>
@@ -384,8 +386,30 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
           <ChatComposer />
         </div>
       ) : (
-        /* Match My Cut Tab */
+        /* Match My Cut / Reference Cut Tab — Complete 1-Click vs Modular */
         <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3.5">
+          {/* Complete vs Modular Selector */}
+          <div className="rounded-[9px] bg-[#050505] border border-white/[0.10] p-1 grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => setRefMode('complete')}
+              className={`min-h-[30px] rounded-[6px] text-[11px] font-medium transition ${
+                refMode === 'complete' ? 'bg-white text-black font-semibold' : 'text-[#888888] hover:text-white'
+              }`}
+            >
+              Kompletter Cut
+            </button>
+            <button
+              type="button"
+              onClick={() => setRefMode('modular')}
+              className={`min-h-[30px] rounded-[6px] text-[11px] font-medium transition ${
+                refMode === 'modular' ? 'bg-white text-black font-semibold' : 'text-[#888888] hover:text-white'
+              }`}
+            >
+              Einzelne Teile
+            </button>
+          </div>
+
           {/* Dual Media Slots */}
           <div className="grid grid-cols-2 gap-2">
             <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.10] p-2.5 space-y-2 min-w-0">
@@ -487,21 +511,38 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
             </div>
           </div>
 
-          {/* Analyze Trigger */}
-          <button
-            onClick={() => scanReferenceStyleDna()}
-            disabled={isScanningDna}
-            className="w-full min-h-[42px] rounded-[10px] vercel-btn-secondary text-[12.5px] font-medium flex items-center justify-center gap-2 transition"
-          >
-            <ScanLine className={`w-4 h-4 text-white ${isScanningDna ? 'animate-pulse' : ''}`} />
-            <span>
-              {isScanningDna
-                ? `Analysiere Referenz (${dnaScanProgress}%)`
-                : activeStyleDna
-                ? 'Referenz erneut analysieren'
-                : 'Referenz-Schnitt analysieren'}
-            </span>
-          </button>
+          {/* Analyze / 1-Click Complete Trigger */}
+          {refMode === 'complete' ? (
+            <button
+              type="button"
+              onClick={() => runCompleteReferenceCut()}
+              disabled={isScanningDna}
+              className="w-full min-h-[44px] rounded-[10px] studio-btn-primary text-[12.5px] font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <FrameMatchIcon className={`w-4 h-4 shrink-0 ${isScanningDna ? 'animate-pulse' : ''}`} />
+              <span>
+                {isScanningDna
+                  ? `Übernehme Referenz-Cut (${dnaScanProgress}%)`
+                  : 'Kompletten Referenz-Cut übernehmen'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => scanReferenceStyleDna()}
+              disabled={isScanningDna}
+              className="w-full min-h-[42px] rounded-[10px] vercel-btn-secondary text-[12.5px] font-medium flex items-center justify-center gap-2 transition"
+            >
+              <ScanLine className={`w-4 h-4 text-white ${isScanningDna ? 'animate-pulse' : ''}`} />
+              <span>
+                {isScanningDna
+                  ? `Analysiere Referenz (${dnaScanProgress}%)`
+                  : activeStyleDna
+                  ? 'Referenz erneut analysieren'
+                  : 'Einzelne Bausteine auslesen'}
+              </span>
+            </button>
+          )}
 
           {isScanningDna && (
             <div className="space-y-1">
