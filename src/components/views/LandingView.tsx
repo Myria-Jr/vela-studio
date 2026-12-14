@@ -97,8 +97,8 @@ export const LandingView: React.FC = () => {
       {/* Architectural 1200px Structural Grid (vercel.com/home) */}
       <main className="flex-1 w-full">
         <div className="max-w-[1200px] mx-auto border-x border-white/[0.08] relative">
-          {/* Hero Frame with Crosshair Intersections */}
-          <section className="relative px-4 sm:px-10 pt-14 pb-12 sm:pt-20 sm:pb-14 text-center overflow-hidden">
+          {/* Hero Frame with Crosshair Intersections (compact so Liquid Prism sits cleanly above the fold) */}
+          <section className="relative px-4 sm:px-10 pt-10 pb-8 sm:pt-12 sm:pb-10 text-center overflow-hidden">
             <div className="absolute inset-0 vercel-grid-bg pointer-events-none" />
             <GridCrosshair className="hidden sm:block absolute -top-[7px] -left-[7px]" />
             <GridCrosshair className="hidden sm:block absolute -top-[7px] -right-[7px]" />
@@ -110,7 +110,7 @@ export const LandingView: React.FC = () => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.3 }}
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] border border-white/[0.14] font-mono text-[10.5px] text-[#A1A1A1] mb-6"
+                className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] border border-white/[0.14] font-mono text-[10.5px] text-[#A1A1A1] mb-4"
               >
                 <span className="w-1.5 h-1.5 rounded-full bg-white" />
                 <span>{t('heroEyebrow')}</span>
@@ -120,7 +120,7 @@ export const LandingView: React.FC = () => {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.04, duration: 0.35 }}
-                className="text-4xl sm:text-6xl lg:text-[62px] font-semibold tracking-[-0.045em] text-white leading-[1.03]"
+                className="text-3xl sm:text-5xl lg:text-[56px] font-semibold tracking-[-0.045em] text-white leading-[1.03]"
               >
                 {t('heroTitle')}
               </motion.h1>
@@ -129,7 +129,7 @@ export const LandingView: React.FC = () => {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.08, duration: 0.35 }}
-                className="mt-5 text-[15px] sm:text-[18px] text-[#888888] max-w-2xl leading-[1.6]"
+                className="mt-4 text-[14.5px] sm:text-[17px] text-[#888888] max-w-2xl leading-[1.58]"
               >
                 {t('heroSubtitle')}
               </motion.p>
@@ -147,11 +147,11 @@ export const LandingView: React.FC = () => {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.12, duration: 0.35 }}
-                className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto"
+                className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto"
               >
                 <button
                   onClick={tryDemoInstantly}
-                  className="studio-btn-primary rounded-full px-6 min-h-[46px] text-[14px] font-semibold flex items-center justify-center gap-2 whitespace-nowrap"
+                  className="studio-btn-primary rounded-full px-6 min-h-[44px] text-[13.5px] font-semibold flex items-center justify-center gap-2 whitespace-nowrap shadow-[0_12px_32px_-10px_rgba(255,255,255,0.45)]"
                 >
                   <Play className="w-3.5 h-3.5 fill-current shrink-0" />
                   <span>{t('heroPrimaryCta')}</span>
@@ -159,7 +159,7 @@ export const LandingView: React.FC = () => {
 
                 <button
                   onClick={() => quickUploadRef.current?.click()}
-                  className="vercel-btn-secondary rounded-full px-6 min-h-[46px] text-[14px] font-medium flex items-center justify-center gap-2 whitespace-nowrap"
+                  className="vercel-btn-secondary rounded-full px-6 min-h-[44px] text-[13.5px] font-medium flex items-center justify-center gap-2 whitespace-nowrap"
                 >
                   <Paperclip className="w-3.5 h-3.5 text-[#A1A1A1] shrink-0" />
                   <span>{t('heroUploadCta')}</span>

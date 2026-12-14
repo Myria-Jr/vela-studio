@@ -81,6 +81,7 @@ export const TRANSLATIONS = {
     imprint: 'Impressum',
     privacy: 'Datenschutz',
     terms: 'Nutzungsbedingungen',
+    withdrawal: 'Widerruf',
     close: 'Schließen',
 
     // Studio & Console
@@ -184,6 +185,7 @@ export const TRANSLATIONS = {
     imprint: 'Legal Notice',
     privacy: 'Privacy Policy',
     terms: 'Terms of Service',
+    withdrawal: 'Withdrawal',
     close: 'Close',
 
     // Studio & Console

@@ -100,7 +100,7 @@ export const TimelineClipItem: React.FC<TimelineClipItemProps> = ({
           </div>
         )}
 
-      <div className="relative z-10 px-2 pt-0.5 flex items-center justify-between gap-1 pointer-events-none">
+      <div className="relative z-10 px-2 pt-0.5 pb-1 bg-gradient-to-b from-black/70 via-black/35 to-transparent flex items-center justify-between gap-1 pointer-events-none">
         <div className="flex items-center gap-1 min-w-0">
           {clip.aiOrigin && clip.aiOrigin !== 'manual' && (
             <GradingWheelIcon className="w-2.5 h-2.5 text-[#E2E6F0] shrink-0" />
@@ -118,12 +118,12 @@ export const TimelineClipItem: React.FC<TimelineClipItemProps> = ({
       </div>
 
       {clip.keyframes.length > 0 && (
-        <div className="absolute bottom-1 left-0 right-0 pointer-events-none z-10">
+        <div className="absolute bottom-[2px] left-0 right-0 h-2.5 pointer-events-none z-10">
           {clip.keyframes.map((kf) => (
             <Diamond
               key={kf.id}
-              style={{ left: `${Math.min(widthPx - 10, kf.timeOffset * zoomPxPerSec)}px` }}
-              className="w-2.5 h-2.5 text-amber-300 fill-amber-300 absolute bottom-0 drop-shadow"
+              style={{ left: `${Math.max(4, Math.min(widthPx - 10, kf.timeOffset * zoomPxPerSec))}px` }}
+              className="w-2 h-2 text-white/85 fill-white/85 absolute bottom-0 drop-shadow"
             />
           ))}
         </div>

@@ -44,7 +44,7 @@ export default async function handler(req: Req, res: Res) {
     return;
   }
 
-  const secret = process.env.STRIPE_SECRET_KEY;
+  const secret = process.env.STRIPE_SECRET_KEY?.trim();
   if (!secret) {
     res.status(503).json({
       mode: 'unconfigured',

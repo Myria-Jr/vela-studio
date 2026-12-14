@@ -1,4 +1,4 @@
-import { TranscriptSegment } from '../types/editor';
+import type { TranscriptSegment } from '../types/editor.ts';
 
 let sharedAudioCtx: AudioContext | null = null;
 

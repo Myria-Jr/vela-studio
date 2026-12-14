@@ -217,7 +217,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 : 'text-[#888888] hover:text-white'
             }`}
           >
-            <VelaLogo className="w-3.5 h-3.5 shrink-0" />
+            <VelaLogo className="w-3.5 h-3.5 shrink-0" inverted={aiSubMode === 'prompt'} />
             <span>{t('tabCommand')}</span>
           </button>
           <button

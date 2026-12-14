@@ -1,7 +1,8 @@
 /**
- * Vela Schnitt-Bridge — shared types.
- * Gemini produces a CutPlan (source-time based). The bridge validates it, maps it onto the
- * non-destructive timeline, and FFmpeg renders the timeline in the background.
+ * Vela Schnitt-Bridge — shared types (Cut Engine v3).
+ * Vela / Gemini produces a CutPlan (source-time based). The bridge validates it,
+ * materializes generated intro/image visuals, maps non-destructively onto the timeline,
+ * and FFmpeg renders up to 4K 60fps H.264/AAC MP4 in the background.
  */
 
 export type OverlayLayout =
@@ -34,6 +35,8 @@ export interface CutPlanTranscriptLine {
 export interface CutPlanSegment {
   start: number;
   end: number;
+  /** Playback speed multiplier for this segment (0.25 .. 4.0, default 1.0) */
+  speed?: number;
   reason?: string;
 }
 
@@ -46,6 +49,32 @@ export interface CutPlanOverlay {
   animationOut: OverlayAnimOut;
   kenBurns: boolean;
   reason: string;
+}
+
+export interface CutPlanGeneratedImage {
+  ref: string;
+  prompt: string;
+  style: 'cinematic' | 'editorial' | 'graphic-card' | 'diagram';
+  aspect: '16:9' | '9:16' | '1:1';
+  start: number;
+  end: number;
+  layout: OverlayLayout;
+  animationIn: OverlayAnimIn;
+  reason: string;
+}
+
+export interface CutPlanIntro {
+  title: string;
+  subtitle?: string;
+  duration: number;
+  style: 'vercel-minimal' | 'kinetic-bold' | 'editorial-slate';
+}
+
+export interface CutPlanAnimation {
+  start: number;
+  end: number;
+  type: 'zoom-in' | 'zoom-out' | 'pan-left' | 'pan-right' | 'shake' | 'pulse';
+  intensity: number;
 }
 
 export interface CutPlanCaptionLine {
@@ -79,6 +108,9 @@ export interface CutPlan {
   transcript: CutPlanTranscriptLine[];
   keepSegments: CutPlanSegment[];
   overlays: CutPlanOverlay[];
+  generatedImages?: CutPlanGeneratedImage[];
+  intro?: CutPlanIntro;
+  animations?: CutPlanAnimation[];
   captions: {
     presetId: CutCaptionPreset;
     lines: CutPlanCaptionLine[];
@@ -89,7 +121,7 @@ export interface CutPlan {
   autoColorGrade?: { exposure: number; contrast: number; shadows: number; saturation: number };
 }
 
-/** Asset reference handed to Gemini, e.g. { ref: 'image_1', assetId, role } */
+/** Asset reference handed to Gemini / local planner, e.g. { ref: 'image_1', assetId, role } */
 export interface BridgeAssetRef {
   ref: string;
   assetId: string;

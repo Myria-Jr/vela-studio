@@ -2,9 +2,10 @@ import React from 'react';
 
 interface IconProps {
   className?: string;
+  inverted?: boolean;
 }
 
-export const VelaLogo: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+export const VelaLogo: React.FC<IconProps> = ({ className = 'w-4 h-4', inverted = false }) => (
   <svg
     viewBox="0 0 100 100"
     fill="none"
@@ -13,14 +14,14 @@ export const VelaLogo: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
   >
     <path
       d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z"
-      fill="#171717"
-      stroke="#B0B0B0"
-      strokeWidth="2.4"
+      fill={inverted ? '#E4E4E7' : '#171717'}
+      stroke={inverted ? '#3F3F46' : '#B0B0B0'}
+      strokeWidth={inverted ? '2.8' : '2.4'}
       strokeLinejoin="round"
     />
     <path
       d="M43.5 22 H85 L64.8 57 Q49.5 41 43.5 22 Z"
-      fill="#F5F5F5"
+      fill={inverted ? '#09090B' : '#F5F5F5'}
     />
   </svg>
 );

@@ -4,6 +4,7 @@ import { ArrowUpRight, Captions, Film, Image as ImageIcon, Layers, Sliders, Volu
 import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { GridCrosshair } from '../ui/BrandMark';
+import { LiquidVelaPrism } from '../ui/LiquidVelaPrism';
 
 interface RefractedNode {
   id: string;
@@ -137,7 +138,7 @@ export const InteractiveVercelPrism: React.FC = () => {
       <GridCrosshair className="hidden sm:block absolute -top-[7px] left-1/2 -translate-x-1/2" />
 
       {/* Center Interactive Prism Chamber */}
-      <div className="relative px-4 sm:px-10 py-14 sm:py-16 flex flex-col items-center justify-center">
+      <div className="relative px-4 sm:px-10 py-8 sm:py-10 flex flex-col items-center justify-center">
         {/* Background monochrome grid + optional refracted spectral glow */}
         <div
           aria-hidden="true"
@@ -153,7 +154,7 @@ export const InteractiveVercelPrism: React.FC = () => {
         {/* Incoming White Light Beam into Center Triangle */}
         <div
           aria-hidden="true"
-          className="w-px h-10 mb-2 transition-all duration-500"
+          className="w-px h-6 mb-2 transition-all duration-500"
           style={{
             background: activated
               ? 'linear-gradient(180deg, rgba(255,255,255,0) 0%, #FFFFFF 100%)'
@@ -161,7 +162,7 @@ export const InteractiveVercelPrism: React.FC = () => {
           }}
         />
 
-        {/* Clickable Central Vela Split-Triangle Prism */}
+        {/* Clickable Central Vela Split-Triangle Prism with Live Liquid Glass Water on Left Blade */}
         <button
           type="button"
           onClick={() => setActivated((v) => !v)}
@@ -181,39 +182,15 @@ export const InteractiveVercelPrism: React.FC = () => {
               }}
             />
 
-            {/* Architectural outer reticle */}
+            {/* Architectural outer reticle + Liquid-Glass-Water Vela Split Triangle */}
             <div
-              className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-[22px] bg-[#050505] border flex items-center justify-center transition-all duration-300 group-hover:scale-[1.03] active:scale-[0.98] ${
+              className={`relative w-28 h-28 sm:w-32 sm:h-32 rounded-[22px] bg-[#050505]/90 backdrop-blur-xl border flex items-center justify-center transition-all duration-300 group-hover:scale-[1.03] active:scale-[0.98] ${
                 activated
                   ? 'border-white/40 shadow-[0_0_50px_-10px_rgba(255,255,255,0.35)]'
                   : 'border-white/[0.18] group-hover:border-white/40'
               }`}
             >
-              {/* New Vela Split-Triangle Vector Prism */}
-              <svg viewBox="0 0 100 100" fill="none" className="w-20 h-20 sm:w-24 sm:h-24">
-                <defs>
-                  <linearGradient id="velaPrismBeam" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#0070F3" />
-                    <stop offset="28%" stopColor="#00DFD8" />
-                    <stop offset="56%" stopColor="#7928CA" />
-                    <stop offset="82%" stopColor="#FF0080" />
-                    <stop offset="100%" stopColor="#F5A623" />
-                  </linearGradient>
-                </defs>
-                {/* Left obsidian blade */}
-                <path
-                  d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z"
-                  fill={activated ? '#101012' : '#171717'}
-                  stroke={activated ? 'url(#velaPrismBeam)' : '#B0B0B0'}
-                  strokeWidth={activated ? '2.8' : '2.2'}
-                  strokeLinejoin="round"
-                />
-                {/* Right illuminated wedge */}
-                <path
-                  d="M43.5 22 H85 L64.8 57 Q49.5 41 43.5 22 Z"
-                  fill={activated ? 'url(#velaPrismBeam)' : '#F5F5F5'}
-                />
-              </svg>
+              <LiquidVelaPrism activated={activated} sizeClass="w-22 h-22 sm:w-24 sm:h-24" />
             </div>
           </div>
 

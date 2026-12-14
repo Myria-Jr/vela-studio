@@ -1,4 +1,4 @@
-import { DemoSceneId, MediaAsset } from '../types/editor';
+import type { DemoSceneId, MediaAsset } from '../types/editor.ts';
 import {
   KEYNOTE_RAW_SEGMENTS,
   VIRAL_REF_SEGMENTS,
@@ -7,7 +7,7 @@ import {
   synthesizeMusicBed,
   synthesizeSfx,
   synthesizeViralReferenceAudio,
-} from './audioSynth';
+} from './audioSynth.ts';
 
 export function renderProceduralDemoFrame(
   ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,

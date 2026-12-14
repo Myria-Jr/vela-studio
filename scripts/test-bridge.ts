@@ -8,6 +8,8 @@ import {
 } from '../src/bridge/cutPlanSchema.ts';
 import { cutPlanToTracks } from '../src/bridge/cutPlanToTimeline.ts';
 import type { BridgeAssetRef } from '../src/bridge/cutPlan.types.ts';
+import { buildSmartLocalCutPlan } from '../src/bridge/geminiCutPlanner.ts';
+import { applySegmentDirectives, parsePromptDirectives } from '../src/bridge/promptDirectiveParser.ts';
 import { DEFAULT_COLOR_GRADE } from '../src/constants/presets.ts';
 import { analyzeAudioDsp } from '../src/engine/dspAnalyzer.ts';
 import { TRANSLATIONS } from '../src/i18n/translations.ts';
@@ -273,4 +275,67 @@ assert.ok(job4k.filterComplex.includes('sidechaincompress'), 'Sidechain ducking 
 assert.ok(job4k.filterComplex.includes('loudnorm=I=-14'), 'Loudnorm -14 LUFS must be in filtergraph');
 assert.ok(job4k.filterComplex.includes('ass=subs.ass:fontsdir=fonts'), 'ASS burn-in must be in filtergraph');
 
-console.log('[test-bridge] PASS — i18n DE/EN, billing gates, DSP analyzer, CutPlan validator, timeline mapper, and FFmpeg 4K 60fps compiler verified.');
+// 6) Cut Engine v3 — Multi-directive parser (2x speed, intro, animations, multi-image placement, generated image)
+const multiImgRefs: BridgeAssetRef[] = [
+  { ref: 'main_video', assetId: 'vid-1', role: 'main', kind: 'video', name: 'raw.mp4', duration: 12 },
+  { ref: 'image_1', assetId: 'img-1', role: 'overlay', kind: 'image', name: 'chart.png', duration: 3 },
+  { ref: 'image_2', assetId: 'img-2', role: 'overlay', kind: 'image', name: 'photo.png', duration: 3 },
+];
+const parsedDirectives = parsePromptDirectives(
+  'Mach ein Intro "Vela Studio Launch", von 4s bis 8s 2x Speed, Shake Animation bei 9s, Bild 1 zu dem Satz über Zahlen, Bild 2 bei 10s, und erstelle ein Bild von einem dunklen Kino.',
+  12,
+  multiImgRefs,
+  plan.transcript
+);
+assert.equal(parsedDirectives.speedRanges.length, 1);
+assert.equal(parsedDirectives.speedRanges[0].speed, 2);
+assert.ok(parsedDirectives.intro && parsedDirectives.intro.title === 'Vela Studio Launch');
+assert.ok(parsedDirectives.animations.length >= 1);
+assert.equal(parsedDirectives.overlayPlacements.length, 2);
+assert.ok(parsedDirectives.generatedImages.length >= 1);
+
+const splitSegs = applySegmentDirectives([{ start: 0.2, end: 11.5 }], parsedDirectives.speedRanges, []);
+assert.ok(splitSegs.some((s) => s.speed === 2), 'Speed override slice must preserve speed=2');
+
+const localV3Plan = buildSmartLocalCutPlan(
+  {
+    prompt: 'Mach ein Intro "Tech Demo", von 2s bis 6s 2x speed, erstelle ein Bild von einer Kamera bei 7s, und animierte Untertitel.',
+    mainAsset: fakeMainWithPeaks,
+    overlayAssets: [assets[1]],
+    musicAsset: fakeMusic,
+    selectedModel: 'vela-core',
+    allowHook: false,
+  },
+  refs,
+  dsp
+);
+assert.ok(localV3Plan.intro, 'Local Cut Engine v3 must emit intro when asked');
+assert.ok(localV3Plan.generatedImages && localV3Plan.generatedImages.length >= 1, 'Local Cut Engine v3 must plan generatedImages');
+assert.ok(localV3Plan.keepSegments.some((s) => s.speed === 2), 'Local Cut Engine v3 must plan 2x speed segment');
+
+const speedTestPlan = validateCutPlan(
+  {
+    ...localV3Plan,
+    generatedImages: [],
+    overlays: [],
+  },
+  { mainDuration: 10, refs }
+);
+const speedMapped = cutPlanToTracks({
+  plan: speedTestPlan,
+  prevTracks: emptyTracks,
+  assets,
+  mainAssetId: 'vid-1',
+  refs,
+});
+const speedFfmpeg = compileTimelineToFfmpeg(speedMapped.tracks, assets, {
+  aspectRatio: '16:9',
+  resolution: '720p',
+  fps: 30,
+  voiceClarity: true,
+  autoDucking: true,
+});
+assert.ok(speedFfmpeg.filterComplex.includes('setpts=(PTS-STARTPTS)/2.0000'), 'FFmpeg filtergraph must apply 2x video setpts');
+assert.ok(speedFfmpeg.filterComplex.includes('atempo=2.0000'), 'FFmpeg filtergraph must apply 2x audio atempo');
+
+console.log('[test-bridge] PASS — i18n DE/EN, billing gates, DSP analyzer, Cut Engine v3 (2x speed, intro, animations, image gen), and FFmpeg 4K/speed compiler verified.');

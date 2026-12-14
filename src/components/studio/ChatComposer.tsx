@@ -13,14 +13,14 @@ const QUICK_DIRECTIONS = {
         'Schneide alle Sprechpausen sauber mit Polster raus und erstelle wortgenaue TikTok-Untertitel zum Gesagten.',
     },
     {
-      label: 'Bilder einblenden',
+      label: 'Bilder & Visuals',
       prompt:
-        'Analysiere meine hochgeladenen Bilder und blende sie mit Animation genau an den thematisch passenden Stellen im Gesagten ein.',
+        'Platziere meine hochgeladenen Bilder passend zum Satz, generiere ein passendes Studio-Bild bei 5s und setze ein Intro an den Anfang.',
     },
     {
-      label: 'Musik + Ducking',
+      label: '2x Speed + Musik',
       prompt:
-        'Hebe meine Stimme klar hervor, lege die Musik auf -16 dB darunter und senke sie automatisch ab, sobald ich spreche.',
+        'Mach von 4s bis 8s 2x Speed mit Zoom-In-Animation, hebe meine Stimme hervor und senke Musik automatisch beim Sprechen ab.',
     },
   ],
   en: [
@@ -30,14 +30,14 @@ const QUICK_DIRECTIONS = {
         'Remove all silent pauses cleanly with breath padding and generate word-synced subtitles.',
     },
     {
-      label: 'Animate Images',
+      label: 'Images & Visuals',
       prompt:
-        'Place uploaded images at matching spoken moments with smooth pop or slide animation.',
+        'Place uploaded images at matching spoken sentences, generate a studio visual at 5s, and add a clean Intro at the start.',
     },
     {
-      label: 'Music + Ducking',
+      label: '2x Speed + Music',
       prompt:
-        'Boost voice clarity, mix background music at -16 dB, and duck automatically beneath dialogue.',
+        'Set 2x speed from 4s to 8s with zoom-in animation, boost voice clarity, and duck music automatically beneath speech.',
     },
   ],
 };

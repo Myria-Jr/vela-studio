@@ -39,20 +39,84 @@ function writeUsers(map: Record<string, StoredRecord>) {
   localStorage.setItem(USERS_KEY, JSON.stringify(map));
 }
 
+function activeLanguage(): 'de' | 'en' {
+  try {
+    return localStorage.getItem('vela_lang_v1') === 'en' ? 'en' : 'de';
+  } catch {
+    return 'de';
+  }
+}
+
+async function requestEmailChallenge(
+  email: string,
+  name: string,
+  resendCount: number
+): Promise<PendingVerification> {
+  const lang = activeLanguage();
+  try {
+    const res = await fetch('/api/auth-send-code', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, name, lang }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        delivered?: boolean;
+        provider?: 'brevo' | 'resend' | 'sandbox';
+        challengeToken?: string;
+        sandboxCode?: string;
+      };
+      return {
+        email,
+        name,
+        code: data.delivered ? '' : data.sandboxCode || '',
+        challengeToken: data.challengeToken,
+        delivered: Boolean(data.delivered),
+        provider: data.provider || 'sandbox',
+        sentAt: Date.now(),
+        resendCount,
+      };
+    }
+  } catch {
+    // Offline / local Vite without Vercel serverless falls back below
+  }
+
+  return {
+    email,
+    name,
+    code: generateSixDigitCode(),
+    delivered: false,
+    provider: 'sandbox',
+    sentAt: Date.now(),
+    resendCount,
+  };
+}
+
 const localAuthAdapter: AuthProviderAdapter = {
   async signUp(name, email, password) {
+    const lang = activeLanguage();
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = name.trim() || cleanEmail.split('@')[0];
     if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
-      throw new Error('Please enter a valid email address.');
+      throw new Error(
+        lang === 'de' ? 'Bitte gib eine gültige E-Mail-Adresse ein.' : 'Please enter a valid email address.'
+      );
     }
     if (password.length < 6) {
-      throw new Error('Password must be at least 6 characters.');
+      throw new Error(
+        lang === 'de'
+          ? 'Das Passwort muss mindestens 6 Zeichen lang sein.'
+          : 'Password must be at least 6 characters.'
+      );
     }
 
     const users = readUsers();
     if (users[cleanEmail] && users[cleanEmail].user.emailVerified) {
-      throw new Error('An account with this email already exists. Please sign in.');
+      throw new Error(
+        lang === 'de'
+          ? 'Ein Konto mit dieser E-Mail existiert bereits. Bitte anmelden.'
+          : 'An account with this email already exists. Please sign in.'
+      );
     }
 
     const user: UserAccount = {
@@ -67,33 +131,66 @@ const localAuthAdapter: AuthProviderAdapter = {
     users[cleanEmail] = { user, passwordHash: simpleHash(password) };
     writeUsers(users);
 
-    const verification: PendingVerification = {
-      email: cleanEmail,
-      name: cleanName,
-      code: generateSixDigitCode(),
-      sentAt: Date.now(),
-      resendCount: 0,
-    };
+    const verification = await requestEmailChallenge(cleanEmail, cleanName, 0);
     localStorage.setItem(PENDING_KEY, JSON.stringify(verification));
     return { user, verification };
   },
 
   async verifyEmailCode(email, code) {
+    const lang = activeLanguage();
     const cleanEmail = email.trim().toLowerCase();
+    const cleanCode = code.trim();
     const pendingRaw = localStorage.getItem(PENDING_KEY);
     const pending: PendingVerification | null = pendingRaw ? JSON.parse(pendingRaw) : null;
 
     if (!pending || pending.email !== cleanEmail) {
-      throw new Error('Verification session expired. Please resend a new code.');
+      throw new Error(
+        lang === 'de'
+          ? 'Bestätigungs-Sitzung abgelaufen. Bitte Code neu anfordern.'
+          : 'Verification session expired. Please resend a new code.'
+      );
     }
-    if (pending.code !== code.trim()) {
-      throw new Error('Invalid 6-digit verification code. Check your demo inbox banner.');
+
+    if (pending.challengeToken) {
+      try {
+        const res = await fetch('/api/auth-verify-code', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: cleanEmail,
+            code: cleanCode,
+            challengeToken: pending.challengeToken,
+            lang,
+          }),
+        });
+        const data = (await res.json()) as { verified?: boolean; message?: string };
+        if (!res.ok || !data.verified) {
+          throw new Error(
+            data.message ||
+              (lang === 'de' ? 'Ungültiger 6-stelliger Code.' : 'Invalid 6-digit verification code.')
+          );
+        }
+      } catch (err) {
+        // Re-throw real validation errors, fallback only on network absence when local code exists
+        if (err instanceof Error && (!pending.code || !/fetch|network/i.test(err.message))) {
+          throw err;
+        }
+        if (pending.code && pending.code !== cleanCode) {
+          throw new Error(
+            lang === 'de' ? 'Ungültiger 6-stelliger Code.' : 'Invalid 6-digit verification code.'
+          );
+        }
+      }
+    } else if (pending.code !== cleanCode) {
+      throw new Error(
+        lang === 'de' ? 'Ungültiger 6-stelliger Code.' : 'Invalid 6-digit verification code.'
+      );
     }
 
     const users = readUsers();
     const rec = users[cleanEmail];
     if (!rec) {
-      throw new Error('Account record not found.');
+      throw new Error(lang === 'de' ? 'Konto nicht gefunden.' : 'Account record not found.');
     }
     rec.user.emailVerified = true;
     users[cleanEmail] = rec;
@@ -110,26 +207,33 @@ const localAuthAdapter: AuthProviderAdapter = {
     const pendingRaw = localStorage.getItem(PENDING_KEY);
     const prev: PendingVerification | null = pendingRaw ? JSON.parse(pendingRaw) : null;
 
-    const next: PendingVerification = {
-      email: cleanEmail,
-      name: rec?.user.name || cleanEmail.split('@')[0],
-      code: generateSixDigitCode(),
-      sentAt: Date.now(),
-      resendCount: (prev?.resendCount ?? 0) + 1,
-    };
+    const next = await requestEmailChallenge(
+      cleanEmail,
+      rec?.user.name || cleanEmail.split('@')[0],
+      (prev?.resendCount ?? 0) + 1
+    );
     localStorage.setItem(PENDING_KEY, JSON.stringify(next));
     return next;
   },
 
   async signIn(email, password) {
+    const lang = activeLanguage();
     const cleanEmail = email.trim().toLowerCase();
     const users = readUsers();
     const rec = users[cleanEmail];
     if (!rec) {
-      throw new Error('No account found for this email. Create an account first.');
+      throw new Error(
+        lang === 'de'
+          ? 'Kein Konto für diese E-Mail gefunden. Bitte zuerst registrieren.'
+          : 'No account found for this email. Create an account first.'
+      );
     }
     if (rec.passwordHash !== simpleHash(password)) {
-      throw new Error('Incorrect password. Please try again.');
+      throw new Error(
+        lang === 'de'
+          ? 'Falsches Passwort. Bitte erneut versuchen.'
+          : 'Incorrect password. Please try again.'
+      );
     }
     if (!rec.user.emailVerified) {
       const verification = await this.resendVerificationCode(cleanEmail);
@@ -177,10 +281,6 @@ const localAuthAdapter: AuthProviderAdapter = {
 
 let activeAdapter: AuthProviderAdapter = localAuthAdapter;
 
-/**
- * Adapter hook allowing drop-in replacement with Firebase Auth or Supabase Auth
- * (including Google OAuth credentials) without changing UI or store code.
- */
 export function configureExternalAuthAdapter(adapter: AuthProviderAdapter) {
   activeAdapter = adapter;
 }

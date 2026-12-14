@@ -79,6 +79,25 @@ function linearToDb(vol: number): number {
   return Number((20 * Math.log10(vol)).toFixed(2));
 }
 
+/** Builds chained FFmpeg `atempo` filters (valid range per filter is 0.5..2.0). */
+function buildAtempoChain(speed: number): string {
+  if (Math.abs(speed - 1) <= 0.03) return '';
+  const parts: string[] = [];
+  let rem = Math.max(0.25, Math.min(4.0, speed));
+  while (rem > 2.0) {
+    parts.push('atempo=2.0000');
+    rem /= 2.0;
+  }
+  while (rem < 0.5) {
+    parts.push('atempo=0.5000');
+    rem /= 0.5;
+  }
+  if (Math.abs(rem - 1) > 0.01) {
+    parts.push(`atempo=${rem.toFixed(4)}`);
+  }
+  return parts.length ? `,${parts.join(',')}` : '';
+}
+
 /**
  * Pure, deterministic compiler from Vela's non-destructive Timeline to an FFmpeg filtergraph.
  * Testable in Node without DOM or WebGL.
@@ -160,14 +179,17 @@ export function compileTimelineToFfmpeg(
   const concatPairs: string[] = [];
   let timelineDuration = 0;
 
-  // 1) Main video + voice segments
+  // 1) Main video + voice segments (supports per-segment speed curves via setpts + atempo)
   mainClips.forEach((clip, idx) => {
     const asset = assetMap.get(clip.assetId!)!;
     const staged = ensureMainVideoInput(asset);
     const s = Math.max(0, clip.sourceIn);
     const e = Math.max(s + 0.08, Math.min(asset.duration || clip.sourceOut, clip.sourceOut));
     const segDur = e - s;
-    timelineDuration += segDur;
+    const rawSpeed = segDur / Math.max(0.08, clip.duration);
+    const speedFactor = Math.max(0.25, Math.min(4.0, Math.abs(rawSpeed - 1) > 0.03 ? rawSpeed : 1));
+    const outDur = segDur / speedFactor;
+    timelineDuration += outDur;
 
     const fill = options.reframe?.fillMode === 'fill';
     const baseFit = fill
@@ -187,31 +209,37 @@ export function compileTimelineToFfmpeg(
       ? `,eq=brightness=${(g.exposure / 250).toFixed(3)}:contrast=${(1 + g.contrast / 140).toFixed(3)}:saturation=${Math.max(0, 1 + g.saturation / 100).toFixed(3)}`
       : '';
 
+    const speedPtsExpr =
+      Math.abs(speedFactor - 1) > 0.03
+        ? `(PTS-STARTPTS)/${speedFactor.toFixed(4)}`
+        : 'PTS-STARTPTS';
+
     filters.push(
-      `[${staged.index}:v]trim=start=${f3(s)}:end=${f3(e)},setpts=PTS-STARTPTS,${baseFit},fps=${fps}${zoomChain}${eqChain},setsar=1,format=yuv420p[vseg${idx}]`
+      `[${staged.index}:v]trim=start=${f3(s)}:end=${f3(e)},setpts=${speedPtsExpr},${baseFit},fps=${fps}${zoomChain}${eqChain},setsar=1,format=yuv420p[vseg${idx}]`
     );
 
     const voiceMuted = Boolean(mainTrack?.muted || clip.muted);
-    const fadeOutStart = Math.max(0, segDur - 0.02);
+    const fadeOutStart = Math.max(0, outDur - 0.02);
     const clipGainDb =
       typeof clip.gainDb === 'number' ? clip.gainDb : linearToDb(clip.volume ?? 1);
     const gainFilter = Math.abs(clipGainDb) > 0.15 ? `,volume=${clipGainDb.toFixed(2)}dB` : '';
+    const atempoChain = buildAtempoChain(speedFactor);
 
     if (voiceMuted) {
       filters.push(
-        `anullsrc=r=44100:cl=stereo,atrim=0:${f3(segDur)},asetpts=PTS-STARTPTS[aseg${idx}]`
+        `anullsrc=r=44100:cl=stereo,atrim=0:${f3(outDur)},asetpts=PTS-STARTPTS[aseg${idx}]`
       );
     } else if (typeof staged.audioIndex === 'number') {
       filters.push(
-        `[${staged.audioIndex}:a]atrim=start=${f3(s)}:end=${f3(e)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,afade=t=in:st=0:d=0.02,afade=t=out:st=${f3(fadeOutStart)}:d=0.02${gainFilter}[aseg${idx}]`
+        `[${staged.audioIndex}:a]atrim=start=${f3(s)}:end=${f3(e)},asetpts=PTS-STARTPTS${atempoChain},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,afade=t=in:st=0:d=0.02,afade=t=out:st=${f3(fadeOutStart)}:d=0.02${gainFilter}[aseg${idx}]`
       );
     } else if (staged.entry.hasAudioStream) {
       filters.push(
-        `[${staged.index}:a]atrim=start=${f3(s)}:end=${f3(e)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,afade=t=in:st=0:d=0.02,afade=t=out:st=${f3(fadeOutStart)}:d=0.02${gainFilter}[aseg${idx}]`
+        `[${staged.index}:a]atrim=start=${f3(s)}:end=${f3(e)},asetpts=PTS-STARTPTS${atempoChain},aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,afade=t=in:st=0:d=0.02,afade=t=out:st=${f3(fadeOutStart)}:d=0.02${gainFilter}[aseg${idx}]`
       );
     } else {
       filters.push(
-        `anullsrc=r=44100:cl=stereo,atrim=0:${f3(segDur)},asetpts=PTS-STARTPTS[aseg${idx}]`
+        `anullsrc=r=44100:cl=stereo,atrim=0:${f3(outDur)},asetpts=PTS-STARTPTS[aseg${idx}]`
       );
     }
 

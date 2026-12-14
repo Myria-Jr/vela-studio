@@ -23,6 +23,9 @@ export interface PendingVerification {
   email: string;
   name: string;
   code: string;
+  challengeToken?: string;
+  delivered?: boolean;
+  provider?: 'brevo' | 'resend' | 'sandbox';
   sentAt: number;
   resendCount: number;
 }

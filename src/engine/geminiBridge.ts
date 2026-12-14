@@ -2,14 +2,14 @@ import { GoogleGenAI } from '@google/genai';
 import {
   CAPTION_STYLE_PRESETS,
   DEFAULT_COLOR_GRADE,
-} from '../constants/presets';
-import { AspectRatio, MediaAsset, TimelineTrack } from '../types/editor';
-import {
+} from '../constants/presets.ts';
+import type { AspectRatio, MediaAsset, TimelineTrack } from '../types/editor.ts';
+import type {
   CompiledEDL,
   GeminiConfig,
   StyleDNABlueprint,
-} from '../types/edl';
-import { encodeDemoAssetToFile } from './demoMedia';
+} from '../types/edl.ts';
+import { encodeDemoAssetToFile } from './demoMedia.ts';
 
 export function extractTextFromInteraction(interaction: unknown): string {
   const obj = interaction as {

@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
-import { analyzeAudioDsp, DspAnalysisResult } from '../engine/dspAnalyzer.ts';
-import { analyzeVideoVision, VisionAnalysisResult } from '../engine/visionAnalyzer.ts';
+import { analyzeAudioDsp, type DspAnalysisResult } from '../engine/dspAnalyzer.ts';
+import { analyzeVideoVision, type VisionAnalysisResult } from '../engine/visionAnalyzer.ts';
 import {
   extractTextFromInteraction,
   fileToBase64,
@@ -8,7 +8,7 @@ import {
 } from '../engine/geminiBridge.ts';
 import type { MediaAsset } from '../types/editor.ts';
 import type { GeminiConfig, GeminiModelId } from '../types/edl.ts';
-import {
+import type {
   BridgeAssetRef,
   CutCaptionPreset,
   CutPlan,
@@ -25,6 +25,8 @@ import {
   normalizeSegments,
   validateCutPlan,
 } from './cutPlanSchema.ts';
+import { applySegmentDirectives, parsePromptDirectives } from './promptDirectiveParser.ts';
+import { transcribeAudioWithGemini } from './speechTranscriber.ts';
 
 export interface PlanCutRequest {
   prompt: string;
@@ -192,7 +194,7 @@ function snapTimeToBeat(t: number, beats: number[], maxDeltaSec = 0.22): number 
 function formatGeminiError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   if (/401|403|api[_\s-]?key|permission|unauthenticated/i.test(msg)) {
-    return 'Ungültiger API-Schlüssel in den Engine-Einstellungen. Vela Core v2 bleibt lokal nutzbar.';
+    return 'Ungültiger API-Schlüssel in den Engine-Einstellungen. Vela Core bleibt lokal nutzbar.';
   }
   if (/429|quota|rate[_\s-]?limit|resource_exhausted/i.test(msg)) {
     return 'Cloud-Kontingent kurzzeitig ausgelastet (429). Wechsle in der Console auf Vela Core v2 oder warte kurz.';
@@ -204,9 +206,7 @@ function formatGeminiError(err: unknown): string {
 }
 
 /**
- * Vela Cut Engine v2 autonomous local planner (runs completely client-side without external keys):
- * Combines 10 ms voice-band DSP (adaptive noise floor, stutter removal, hook scoring, music beat tracking)
- * with Canvas Computer Vision (scene cuts, black edge trimming, subject centroid & exposure balance).
+ * Vela Cut Engine v3 autonomous planner (client-side DSP + Vision + multi-directive NLP compiler).
  */
 export function buildSmartLocalCutPlan(
   req: Omit<PlanCutRequest, 'geminiConfig' | 'onProgress'>,
@@ -230,48 +230,10 @@ export function buildSmartLocalCutPlan(
   const usableStart = vision?.usableStart ?? 0;
   const usableEnd = vision?.usableEnd ?? D;
 
-  // 1) Combine DSP speech segments with Vision usable bounds
-  let keepSegments: CutPlanSegment[] = [];
-  const wantsFreshCut =
-    !previousPlan || p.includes('neu') || p.includes('reset') || p.includes('pausen') || p.includes('schneid');
-
-  if (!wantsFreshCut && previousPlan) {
-    keepSegments = previousPlan.keepSegments.map((s) => ({ ...s }));
-  } else {
-    keepSegments = computedDsp.speechSegments
-      .map((s) => ({
-        start: Math.max(usableStart, s.start),
-        end: Math.min(usableEnd, s.end),
-        reason: s.reason,
-      }))
-      .filter((s) => s.end - s.start >= 0.25);
-
-    // Optional Cold-Open Hook at front if requested or viral pacing detected
-    const wantsHook =
-      req.allowHook !== false &&
-      (p.includes('hook') || p.includes('viral') || p.includes('reel') || p.includes('shorts') || p.includes('tiktok'));
-    if (wantsHook && computedDsp.bestHookWindow && keepSegments.length > 0) {
-      const hook = computedDsp.bestHookWindow;
-      // Avoid duplicating if hook is already inside first 3s
-      if (hook.start > 3.2) {
-        keepSegments.unshift({
-          start: hook.start,
-          end: hook.end,
-          reason: `Cold-Open Hook (Score ${Math.round(hook.score * 100)} %)`,
-        });
-      }
-    }
-  }
-
-  if (keepSegments.length === 0) {
-    keepSegments = [{ start: usableStart, end: Math.max(usableStart + 0.5, usableEnd), reason: 'Durchgehender Take' }];
-  }
-  keepSegments = normalizeSegments(keepSegments, D);
-
-  // 2) Transcript & Word-Synced Captions
+  // Resolve transcript baseline
   const presetId = detectPromptCaptionPreset(prompt, previousPlan?.captions.presetId ?? 'tiktok-pop');
   const segs = mainAsset.transcriptSegments || [];
-  const transcript: CutPlanTranscriptLine[] =
+  let baseTranscript: CutPlanTranscriptLine[] =
     segs.length > 0
       ? segs.map((s) => ({
           start: s.start,
@@ -285,56 +247,115 @@ export function buildSmartLocalCutPlan(
         }))
       : previousPlan?.transcript?.length
       ? previousPlan.transcript
+      : [];
+
+  // Parse structured directives from natural-language prompt
+  const directives = parsePromptDirectives(prompt, D, refs, baseTranscript);
+  if (directives.explicitTranscript?.length) {
+    baseTranscript = directives.explicitTranscript;
+  }
+
+  // 1) Combine DSP speech segments with Vision bounds + Speed/Trim directives
+  let keepSegments: CutPlanSegment[] = [];
+  const wantsFreshCut =
+    !previousPlan ||
+    p.includes('neu') ||
+    p.includes('reset') ||
+    p.includes('pausen') ||
+    p.includes('schneid') ||
+    directives.removeRanges.length > 0 ||
+    directives.speedRanges.length > 0;
+
+  if (!wantsFreshCut && previousPlan) {
+    keepSegments = previousPlan.keepSegments.map((s) => ({ ...s }));
+  } else {
+    keepSegments = computedDsp.speechSegments
+      .map((s) => ({
+        start: Math.max(usableStart, s.start),
+        end: Math.min(usableEnd, s.end),
+        reason: s.reason,
+      }))
+      .filter((s) => s.end - s.start >= 0.25);
+
+    if (keepSegments.length === 0) {
+      keepSegments = [{ start: usableStart, end: Math.max(usableStart + 0.5, usableEnd), reason: 'Durchgehender Take' }];
+    }
+
+    // Apply explicit trims + 2x / slow-mo segment splits
+    keepSegments = applySegmentDirectives(keepSegments, directives.speedRanges, directives.removeRanges);
+
+    const wantsHook =
+      req.allowHook !== false &&
+      (p.includes('hook') || p.includes('viral') || p.includes('reel') || p.includes('shorts') || p.includes('tiktok'));
+    if (wantsHook && computedDsp.bestHookWindow && keepSegments.length > 0) {
+      const hook = computedDsp.bestHookWindow;
+      if (hook.start > 3.2) {
+        keepSegments.unshift({
+          start: hook.start,
+          end: hook.end,
+          reason: `Cold-Open Hook (${Math.round(hook.score * 100)} %)`,
+        });
+      }
+    }
+  }
+
+  if (keepSegments.length === 0) {
+    keepSegments = [{ start: usableStart, end: Math.max(usableStart + 0.5, usableEnd), reason: 'Durchgehender Take' }];
+  }
+  keepSegments = normalizeSegments(keepSegments, D);
+
+  // Build transcript cleanly across speech segments when no pre-existing words exist
+  const transcript: CutPlanTranscriptLine[] =
+    baseTranscript.length > 0
+      ? baseTranscript
       : keepSegments.slice(0, 12).map((seg, idx) => ({
           start: seg.start,
           end: Math.min(seg.end, seg.start + Math.min(3.0, seg.end - seg.start)),
-          text: `Szene ${idx + 1} · ${mainAsset.name.replace(/\.[^.]+$/, '')}`,
+          text: `${seg.speed && Math.abs(seg.speed - 1) > 0.05 ? `${seg.speed}x · ` : ''}Take ${idx + 1} (${seg.start.toFixed(1)}s–${seg.end.toFixed(1)}s)`,
         }));
 
   const wantsNoCaptions = p.includes('keine untertitel') || p.includes('ohne untertitel') || p.includes('no captions');
   const captionLines = wantsNoCaptions
     ? []
-    : transcript.map((t) => ({
-        start: t.start,
-        end: t.end,
-        text: t.text,
+    : transcript.map((line) => ({
+        start: line.start,
+        end: line.end,
+        text: line.text,
       }));
 
-  // 3) Smart Image & B-Roll Overlays aligned to spoken segments + music beats
-  const overlayRefs = refs.filter((r) => r.role === 'overlay');
-  const wantsFullscreen = p.includes('vollbild') || p.includes('fullscreen');
-  const layoutCycle: OverlayLayout[] = wantsFullscreen
-    ? ['fullscreen']
-    : ['pip-top-right', 'center-card', 'pip-top-left', 'pip-bottom'];
+  // 2) Multi-Image & Generated Visual Overlays aligned to directives, speech & beats
   const animCycle: OverlayAnimIn[] = ['pop', 'slide-up', 'zoom-in', 'slide-left', 'fade'];
-
-  const overlays: CutPlanOverlay[] = overlayRefs.map((ref, idx) => {
-    const slotRatio = (idx + 0.55) / (overlayRefs.length + 0.5);
-    const targetTime = Math.min(D - 1.1, Math.max(0.35, slotRatio * D));
-    const matchedLine =
-      transcript.find((l) => targetTime >= l.start - 0.4 && targetTime <= l.end + 0.4) ||
-      transcript[Math.min(transcript.length - 1, idx)];
-    const rawStart = Math.max(0.25, matchedLine ? matchedLine.start + 0.12 : targetTime);
-    const beatSnappedStart = snapTimeToBeat(rawStart, computedDsp.musicBeats, 0.24);
-    const start = Number(Math.max(0.2, Math.min(D - 0.8, beatSnappedStart)).toFixed(2));
-    const dur = Math.min(3.2, Math.max(1.8, D / Math.max(3, overlayRefs.length * 1.7)));
-    const end = Number(Math.min(D, start + dur).toFixed(2));
-    const layout = layoutCycle[idx % layoutCycle.length];
+  const overlays: CutPlanOverlay[] = directives.overlayPlacements.map((pl, idx) => {
+    const snapped = snapTimeToBeat(pl.start, computedDsp.musicBeats, 0.22);
+    const dur = Math.max(0.8, pl.end - pl.start);
+    const start = Number(Math.max(0.15, Math.min(D - 0.7, snapped)).toFixed(2));
     return {
-      assetRef: ref.ref,
+      assetRef: pl.assetRef,
       start,
-      end,
-      layout,
-      animationIn: animCycle[idx % animCycle.length],
+      end: Number(Math.min(D, start + dur).toFixed(2)),
+      layout: pl.layout,
+      animationIn: pl.animationIn || animCycle[idx % animCycle.length],
       animationOut: 'fade',
-      kenBurns: ref.kind === 'image',
-      reason: matchedLine
-        ? `Synchronisiert mit Sprache${computedDsp.musicBeats.length ? ` & ${computedDsp.estimatedBpm}-BPM-Beat` : ''}: „${matchedLine.text.slice(0, 38)}${matchedLine.text.length > 38 ? '…' : ''}“`
-        : `Visuelle Einblendung (${ref.name})`,
+      kenBurns: true,
+      reason: pl.reason,
     };
   });
 
-  // 4) Vocal peak + scene cut punch-in zooms
+  // Also add CutPlanOverlay entries for any AI-generated visuals requested in prompt
+  for (const gen of directives.generatedImages) {
+    overlays.push({
+      assetRef: gen.ref,
+      start: gen.start,
+      end: gen.end,
+      layout: gen.layout,
+      animationIn: gen.animationIn,
+      animationOut: 'fade',
+      kenBurns: true,
+      reason: gen.reason,
+    });
+  }
+
+  // 3) Zooms + Keyframed Animations
   const peaks = mainAsset.waveformPeaks;
   const zooms: Array<{ start: number; end: number; scale: number }> = [];
   if (!p.includes('kein zoom') && !p.includes('no zoom')) {
@@ -355,7 +376,7 @@ export function buildSmartLocalCutPlan(
     }
   }
 
-  // 5) Audio & Music Ducking
+  // 4) Audio & Music Ducking
   const musicRef = refs.find((r) => r.role === 'music')?.ref;
   const quieterMusic = p.includes('musik leiser') || p.includes('sehr leise') || p.includes('subtle music');
   const louderMusic = p.includes('musik lauter') || p.includes('louder music');
@@ -368,20 +389,36 @@ export function buildSmartLocalCutPlan(
 
   const totalKept = keepSegments.reduce((acc, s) => acc + (s.end - s.start), 0);
   const removedSec = Math.max(0, D - totalKept);
+  const speedTagCount = keepSegments.filter((s) => s.speed && Math.abs(s.speed - 1) > 0.05).length;
+
+  const summaryParts = [
+    removedSec > 0.25
+      ? `${removedSec.toFixed(1)}s Pausen & ${computedDsp.removedFillersCount} Fehlstarts entfernt`
+      : 'Präzise Schnittgrenzen gesetzt',
+    speedTagCount > 0 ? `${speedTagCount} Tempo-Anpassung(en)` : null,
+    directives.intro ? `Intro („${directives.intro.title}“) erstellt` : null,
+    directives.generatedImages.length > 0 ? `${directives.generatedImages.length} Visual(s) generiert` : null,
+    overlays.length > directives.generatedImages.length
+      ? `${overlays.length - directives.generatedImages.length} Bildeinblendung(en) platziert`
+      : null,
+    captionLines.length > 0 ? `${captionLines.length} Untertitel synchronisiert` : null,
+    musicRef ? `Musik (${computedDsp.estimatedBpm} BPM) auf ${musicGainDb} dB mit Auto-Ducking` : 'Stimm-Clarity & −14 LUFS',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const rawPlan: CutPlan = {
-    title: overlayRefs.length > 0 ? 'Vela Engine v2 · Sequenz & Overlays' : 'Vela Engine v2 · Präzisions-Schnitt',
-    summary: [
-      removedSec > 0.25 ? `${removedSec.toFixed(1)}s Stille & ${computedDsp.removedFillersCount} Fehlstarts entfernt` : 'Saubere Sprachgrenzen gesetzt',
-      overlayRefs.length > 0 ? `${overlayRefs.length} Einblendungen animiert platziert` : null,
-      captionLines.length > 0 ? `${captionLines.length} Untertitel-Zeilen synchronisiert` : null,
-      musicRef ? `Musik (${computedDsp.estimatedBpm} BPM) auf ${musicGainDb} dB mit Auto-Ducking` : 'Stimm-Clarity & −14 LUFS aktiviert',
-    ]
-      .filter(Boolean)
-      .join(', ') + '.',
+    title:
+      directives.generatedImages.length > 0 || overlays.length > 0
+        ? 'Vela Engine v3 · Präzisions-Regie & Visuals'
+        : 'Vela Engine v3 · Präzisions-Schnitt',
+    summary: `${summaryParts}.`,
     transcript,
     keepSegments,
     overlays,
+    generatedImages: directives.generatedImages.length > 0 ? directives.generatedImages : undefined,
+    intro: directives.intro,
+    animations: directives.animations.length > 0 ? directives.animations : undefined,
     captions: {
       presetId,
       lines: captionLines,
@@ -407,36 +444,43 @@ export function buildSmartLocalCutPlan(
   return validateCutPlan(rawPlan, { mainDuration: D, refs });
 }
 
-const CUT_PLANNER_SYSTEM_INSTRUCTION = `Du bist der leitende Schnitt-Compiler von Vela Studio.
-Du erhältst neben dem Hauptvideo, optionalen Bildern (image_1, image_2 ...) und optionaler Musik (music_1) zusätzlich exakte Messdaten aus unserer Audio-DSP & Vision-Voranalyse (Sprach-Segmente auf 10 ms, Musik-Beats, Szenenwechsel, beste Hook-Stelle, Belichtung).
+const CUT_PLANNER_SYSTEM_INSTRUCTION = `Du bist der leitende Chef-Cutter von Vela Studio (Vela Cut Engine v3).
+Qualität und Genauigkeit stehen über allem: Setze JEDEN Wunsch aus der Nutzer-Anweisung exakt um — lieber gründlich prüfen und perfekt schneiden statt ungenau raten.
 
-Deine Aufgaben:
-1. TRANSKRIPTION: Höre jedes gesprochene Wort mit exakten Sekunden-Zeitstempeln (transcript[].words wenn Sprache hörbar ist). Sprache passend zum Video/Nutzer.
-2. PRÄZISIONS-SCHNITT (keepSegments): Entferne alle Sprechpausen, Fehlstarts/Stotterer und tote Randsekunden unter Berücksichtigung der DSP-Sprachgrenzen (lasse ~100 ms Atem-Polster, damit nie ein Wort abgehackt wird). Bei Wunsch nach „Hook“/„Viral“ darfst du ein starkes Cold-Open-Segment an den Anfang setzen (coldOpenHook).
-3. ANIMIERTE BILDEINBLENDUNGEN (overlays): Analysiere jedes Bild inhaltlich und blende es GENAU an den inhaltlich passenden Aussagen ein (idealerweise auf einen Musik-Beat aus der DSP-Liste). Wähle Layout (pip-top-right, pip-top-left, center-card, pip-bottom, fullscreen), Animation (pop, slide-up, slide-left, zoom-in, fade) und kenBurns: true für statische Fotos.
-4. UNTERTITEL (captions): Kurze, kontrastreiche Zeilen (3–7 Wörter) exakt zum Gesagten.
-5. AUDIO-MIX (audio): Stimme klar (voiceGainDb +2 bis +4 dB, voiceClarity: true), Musik auf ca. -18 bis -14 dB mit duckUnderSpeech: true und targetLufs: -14.
-6. ZOOMS (zooms): Dezente Punch-In-Zooms (1.08–1.15) auf Betonungen und Szenenwechsel.
+Dir stehen zur Verfügung:
+- Hauptvideo [main_video], hochgeladene Bilder [image_1, image_2 ...], B-Roll [broll_1 ...] und Musik [music_1]
+- Wörtliches Zeitcode-Transkript aus dem Speech-to-Text-Pass (sofern Sprache vorhanden ist)
+- Audio-DSP & Computer-Vision Telemetrie (10-ms-Sprachgrenzen, Musik-Beats, Szenenwechsel, Best-Hook)
+- Erkannte strukturierte Regie-Anweisungen (Tempo/Speed, Cuts, Intros, Animationen, neue Bilder generieren)
 
-Gib AUSSCHLIESSLICH valides JSON gemäß Schema aus. Keine Emojis, keine Chatbot-Floskeln.`;
+Regeln:
+1. EXAKTES TRANSKRIPT & UNTERTITEL: Übernimm oder verfeinere das wortwörtliche Transkript (transcript[].words). Untertitel (captions.lines) müssen EXAKT dem Gesagten entsprechen (max. 3–6 Wörter pro Block, kontrastreich synchronisiert).
+2. SPEED & PRÄZISIONS-SCHNITT (keepSegments): Entferne alle Stille, Pausen und Fehlstarts mit ~85 ms Atem-Polster. Wenn der Nutzer Geschwindigkeit wünscht (z.B. „2x Speed von 4s bis 8s“ oder „0.5x Zeitlupe“), teile keepSegments exakt an dieser Stelle und setze "speed": 2.0 bzw. 0.5!
+3. MEHRERE BILDER PASSEND ZUM SATZ (overlays): Sieh dir jedes hochgeladene Bild genau an und blende es exakt dann ein, wenn thematisch darüber gesprochen wird (oder zu den genannten Sekunden / Beat-Punkten). Vermeide Überlappungen auf der Overlay-Spur.
+4. BILDER NEU GENERIEREN (generatedImages): Wenn der Nutzer dich bittet, ein oder mehrere Bilder zu erstellen („erstelle ein Bild von…“), trage sie in generatedImages[] mit detailliertem englischem/deutschem Bild-Prompt, start/end und Layout ein UND referenziere gen_img_1 etc. zusätzlich in overlays[].
+5. INTRO & ANIMATIONEN (intro, animations): Wenn ein Intro gewünscht ist, fülle intro { title, subtitle, duration, style }. Wenn Animationen (zoom-in, zoom-out, pan-left, pan-right, shake, pulse) gewünscht sind, setze animations[] mit exakten Sekunden.
+6. AUDIO-MIX: voiceGainDb +2..+4 dB, voiceClarity: true, Musik auf ca. -18..-14 dB mit duckUnderSpeech: true und targetLufs: -14.
+
+Gib AUSSCHLIESSLICH valides JSON gemäß Schema aus. Keine Erklärtexte.`;
 
 export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutResult> {
   const refs = buildBridgeAssetRefs(req.mainAsset, req.overlayAssets, req.musicAsset);
   const ctx = { mainDuration: req.mainAsset.duration, refs };
 
-  // Stage 1 + 2: Local DSP + Computer Vision Pre-Analysis (runs for BOTH local & cloud models!)
-  req.onProgress?.(22, 'DSP analysiert Sprachband, Pausen, Stotterer & Musik-Beats…');
+  // Stage 1 + 2: DSP + Vision Telemetry (runs identically for Local & Cloud)
+  req.onProgress?.(18, 'DSP analysiert Sprachband, Pausen, Stotterer & Musik-Beats…');
   const pLower = req.prompt.toLowerCase();
   const dsp = analyzeAudioDsp(req.mainAsset, req.musicAsset, {
     tight: pLower.includes('schnell') || pLower.includes('tight') || pLower.includes('tiktok'),
   });
 
-  req.onProgress?.(40, 'Vision-Analyse prüft Szenenwechsel, Motiv-Fokus & Belichtung…');
+  req.onProgress?.(34, 'Vision-Analyse prüft Szenenwechsel, Motiv-Fokus & Belichtung…');
   const vision = await analyzeVideoVision(req.mainAsset);
 
-  const chosenModel = req.selectedModel && req.selectedModel !== 'vela-core'
-    ? req.selectedModel
-    : req.geminiConfig.model;
+  const chosenModel =
+    req.selectedModel && req.selectedModel !== 'vela-core'
+      ? req.selectedModel
+      : req.geminiConfig.model;
 
   const useLocalOnly =
     req.selectedModel === 'vela-core' ||
@@ -444,7 +488,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
     !req.geminiConfig.apiKey.trim();
 
   if (useLocalOnly) {
-    req.onProgress?.(78, 'Vela Core v2 kompiliert Schnittplan, Overlays & Audio-Mix…');
+    req.onProgress?.(78, 'Vela Core v3 kompiliert Schnittplan, Speeds, Overlays & Audio…');
     const plan = buildSmartLocalCutPlan(req, refs, dsp, vision);
     req.onProgress?.(100, 'Schnittplan bereit');
     return {
@@ -456,11 +500,37 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
     };
   }
 
-  // Stage 3: Cloud Model Planning grounded with exact DSP + Vision telemetry
+  // Stage 3: Gemini Multimodal Transcription + High-Precision Planning
   const ai = new GoogleGenAI({ apiKey: req.geminiConfig.apiKey.trim() });
-  const inputBlocks: Array<Record<string, unknown>> = [];
-
   const reuseTurn = Boolean(req.geminiConfig.lastInteractionId && req.previousPlan);
+
+  let verifiedTranscript: CutPlanTranscriptLine[] =
+    (req.mainAsset.transcriptSegments || []).map((s) => ({
+      start: s.start,
+      end: s.end,
+      text: s.text,
+      words: s.words.map((w) => ({
+        w: w.word,
+        start: Number((s.start + w.startOffset).toFixed(2)),
+        end: Number((s.start + w.endOffset).toFixed(2)),
+      })),
+    })) || [];
+
+  if (verifiedTranscript.length === 0 && req.mainAsset.sourceType === 'uploaded') {
+    const transcribed = await transcribeAudioWithGemini(ai, req.mainAsset, req.onProgress);
+    if (transcribed.length > 0) {
+      verifiedTranscript = transcribed;
+    }
+  }
+
+  const directives = parsePromptDirectives(
+    req.prompt,
+    req.mainAsset.duration,
+    refs,
+    verifiedTranscript
+  );
+
+  const inputBlocks: Array<Record<string, unknown>> = [];
   if (!reuseTurn) {
     const videoBlock = await prepareVideoInputBlock(ai, req.mainAsset, req.onProgress);
     inputBlocks.push({
@@ -475,14 +545,14 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       if (!refEntry) continue;
       ovIndex++;
       req.onProgress?.(
-        58 + Math.min(12, ovIndex * 3),
-        `Übergebe Einblendung ${refEntry.ref} (${ov.name})…`
+        60 + Math.min(10, ovIndex * 3),
+        `Übergebe Medium ${refEntry.ref} (${ov.name})…`
       );
       if (ov.kind === 'image') {
         const imgBlock = await prepareImageBlock(ov);
         inputBlocks.push({
           type: 'text',
-          text: `Einblendungs-Bild [${refEntry.ref}]: "${ov.name}" (${ov.width}x${ov.height}).`,
+          text: `Hochgeladenes Bild [${refEntry.ref}]: "${ov.name}" (${ov.width}x${ov.height}). Analysiere den Bildinhalt genau und platziere es passend zum gesprochenen Satz oder den gewünschten Sekunden.`,
         });
         if (imgBlock) inputBlocks.push(imgBlock);
       } else {
@@ -508,7 +578,20 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
     .join('\n');
 
   const dspTelemetry = [
-    `DSP Sprach-Segmente (nutze diese genauen Grenzen als Anhaltspunkt): ${JSON.stringify(dsp.speechSegments)}`,
+    `DSP Sprach-Segmente: ${JSON.stringify(dsp.speechSegments)}`,
+    verifiedTranscript.length > 0
+      ? `Wörtliches Transkript (nutze diese exakten Sätze & Zeitstempel für captions + Bild-Timing!): ${JSON.stringify(verifiedTranscript)}`
+      : null,
+    directives.speedRanges.length > 0
+      ? `Vorgemerkte Speed-Regeln aus Nutzer-Prompt: ${JSON.stringify(directives.speedRanges)}`
+      : null,
+    directives.generatedImages.length > 0
+      ? `Vorgemerkte KI-Bild-Wünsche: ${JSON.stringify(directives.generatedImages)}`
+      : null,
+    directives.intro ? `Gewünschtes Intro: ${JSON.stringify(directives.intro)}` : null,
+    directives.animations.length > 0
+      ? `Gewünschte Animationen: ${JSON.stringify(directives.animations)}`
+      : null,
     dsp.bestHookWindow
       ? `Stärkstes Hook-Fenster: ${dsp.bestHookWindow.start}s–${dsp.bestHookWindow.end}s`
       : null,
@@ -527,7 +610,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
 
   inputBlocks.push({
     type: 'text',
-    text: `Assets (in overlays[].assetRef und audio.musicRef NUR diese IDs verwenden):\n${assetCatalog}\n\nVoranalysierte Signal- & Bild-Telemetrie:\n${dspTelemetry}${previousContext}\n\nAnweisung: "${req.prompt}"`,
+    text: `Assets (in overlays[].assetRef NUR hochgeladene IDs oder gen_img_* aus generatedImages[] nutzen):\n${assetCatalog}\n\nSignal- & Transkript-Telemetrie:\n${dspTelemetry}${previousContext}\n\nNutzer-Anweisung: "${req.prompt}"`,
   });
 
   const invokeModel = async (extraErrorHint?: string, dropPreviousId?: boolean) => {
@@ -555,7 +638,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   };
 
   try {
-    req.onProgress?.(74, `Modell (${chosenModel}) kompiliert den Schnittplan…`);
+    req.onProgress?.(76, `Modell (${chosenModel}) plant Schnitte, Speeds & Overlays…`);
     let interaction: unknown;
     try {
       interaction = await invokeModel();

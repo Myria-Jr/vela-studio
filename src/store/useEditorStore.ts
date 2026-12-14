@@ -40,6 +40,7 @@ import {
   detectSilenceGaps,
 } from '../engine/localAiEngine';
 import { importLocalMediaFile, revokeMediaAssetResources } from '../engine/mediaImport';
+import { generateImageAsset, generateIntroCardAsset } from '../engine/imageGenerator';
 import {
   cancelActiveFfmpegRender,
   renderTimelineWithFfmpeg,
@@ -520,7 +521,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   aiSubMode: 'prompt',
   isApiModalOpen: false,
   isExportModalOpen: false,
-  cursorLensEnabled: true,
+  cursorLensEnabled: false,
   isTutorialOpen:
     typeof window !== 'undefined' ? !localStorage.getItem(TUTORIAL_SEEN_KEY) : false,
   isHelpModalOpen: false,
@@ -1980,12 +1981,46 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const latest = get();
       latest.pushHistory();
 
+      // Materialize AI-generated visuals (Nano Banana 2.1 or editorial canvas card) + Intro card
+      const createdAssets: MediaAsset[] = [];
+      const augmentedRefs = [...res.refs];
+
+      if (res.plan.generatedImages && res.plan.generatedImages.length > 0) {
+        for (let idx = 0; idx < res.plan.generatedImages.length; idx++) {
+          const g = res.plan.generatedImages[idx];
+          const genAsset = await generateImageAsset(g, latest.geminiConfig, idx);
+          createdAssets.push(genAsset);
+          const existingRefIdx = augmentedRefs.findIndex((r) => r.ref === g.ref);
+          const refObj = {
+            ref: g.ref,
+            assetId: genAsset.id,
+            role: 'overlay' as const,
+            kind: 'image' as const,
+            name: genAsset.name,
+            duration: g.end - g.start,
+          };
+          if (existingRefIdx >= 0) augmentedRefs[existingRefIdx] = refObj;
+          else augmentedRefs.push(refObj);
+        }
+      }
+
+      let introAssetId: string | undefined;
+      if (res.plan.intro) {
+        const introAsset = await generateIntroCardAsset(res.plan.intro);
+        createdAssets.push(introAsset);
+        introAssetId = introAsset.id;
+      }
+
+      const nextMediaAssets =
+        createdAssets.length > 0 ? [...latest.mediaAssets, ...createdAssets] : latest.mediaAssets;
+
       const { tracks: nextTracks } = cutPlanToTracks({
         plan: res.plan,
         prevTracks: latest.tracks,
-        assets: latest.mediaAssets,
+        assets: nextMediaAssets,
         mainAssetId: mainAsset.id,
-        refs: res.refs,
+        refs: augmentedRefs,
+        introAssetId,
       });
 
       let nextRatio = latest.aspectRatio;
@@ -2030,6 +2065,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
 
       set((s) => ({
+        mediaAssets: createdAssets.length > 0 ? [...s.mediaAssets, ...createdAssets] : s.mediaAssets,
         tracks: nextTracks,
         aspectRatio: nextRatio,
         reframe: res.subjectFocus

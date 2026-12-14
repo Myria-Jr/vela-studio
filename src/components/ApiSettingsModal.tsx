@@ -213,6 +213,27 @@ export const ApiSettingsModal: React.FC = () => {
           </div>
         </div>
 
+        {/* Vercel Deployment Environment Keys Guide */}
+        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2">
+          <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+            Vercel → Settings → Environment Variables
+          </div>
+          <div className="space-y-1 font-mono text-[10.5px] text-[#A1A1A1]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-white">STRIPE_SECRET_KEY</span>
+              <span>Stripe Abo-Checkouts</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-white">BREVO_API_KEY / RESEND_API_KEY</span>
+              <span>Gratis E-Mail-Codes (OTP)</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-white">VITE_LEGAL_NAME / ADDRESS</span>
+              <span>Öffentliches Impressum</span>
+            </div>
+          </div>
+        </div>
+
         {/* Desktop Tactile Cursor Preference */}
         <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] px-3 py-2.5 flex items-center justify-between gap-3">
           <div>
