@@ -13,6 +13,11 @@ export interface ExtractedAudioResult {
 
 const MAX_WAV_BYTES = 2_900_000; // Fits safely under Vercel's 4.5 MB JSON body limit after base64 expansion
 
+function extFromFileName(name?: string): string {
+  const m = (name || '').match(/\.([a-z0-9]{2,5})$/i);
+  return m ? m[1].toLowerCase() : 'mp4';
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
@@ -71,6 +76,73 @@ function encodeAudioBufferMonoWav(buffer: AudioBuffer): { wavBytes: Uint8Array; 
   } catch {
     return null;
   }
+}
+
+/**
+ * Extracts a compressed mono MP3 audio track (`-vn -ac 1 -ar 16000 -b:a 32k`) via Single-Threaded
+ * FFmpeg.wasm for uploaded files, or falls back to mono PCM WAV when FFmpeg cannot encode MP3
+ * (or when operating on a synthetic in-memory demo clip).
+ */
+export async function extractMonoMp3Base64(
+  asset: MediaAsset,
+  onStatus?: (msg: string) => void
+): Promise<ExtractedAudioResult> {
+  if (typeof window !== 'undefined' && asset.file && asset.file.size <= 200 * 1024 * 1024) {
+    let ff: FFmpeg | null = null;
+    try {
+      onStatus?.('Lade Single-Threaded FFmpeg.wasm für MP3-Extraktion…');
+      ff = new FFmpeg();
+      const coreJsUrl = new URL('./ffmpeg/ffmpeg-core.js', window.location.href).href;
+      const coreWasmUrl = new URL('./ffmpeg/ffmpeg-core.wasm', window.location.href).href;
+      await ff.load({
+        coreURL: await toBlobURL(coreJsUrl, 'text/javascript'),
+        wasmURL: await toBlobURL(coreWasmUrl, 'application/wasm'),
+      });
+
+      const inName = `in_${Date.now()}.${extFromFileName(asset.file.name || asset.name)}`;
+      const outName = 'extracted.mp3';
+      await ff.writeFile(inName, new Uint8Array(await asset.file.arrayBuffer()));
+      onStatus?.('Extrahiere Mono-MP3 Audiospur (16 kHz · 32 kbps)…');
+      const code = await ff.exec([
+        '-y',
+        '-i',
+        inName,
+        '-vn',
+        '-ac',
+        '1',
+        '-ar',
+        '16000',
+        '-b:a',
+        '32k',
+        outName,
+      ]);
+
+      if (code === 0) {
+        const out = await ff.readFile(outName);
+        const bytes = out instanceof Uint8Array ? out : new Uint8Array();
+        if (bytes.byteLength >= 400 && bytes.byteLength <= 3_200_000) {
+          return {
+            wavBase64: bytesToBase64(bytes),
+            mimeType: 'audio/mpeg',
+            durationSec: asset.duration,
+            byteLength: bytes.byteLength,
+            method: 'ffmpeg-wasm',
+            note: `FFmpeg.wasm Mono-MP3 16 kHz · 32 kbps (${(bytes.byteLength / 1024).toFixed(0)} KB)`,
+          };
+        }
+      }
+    } catch {
+      // Fall through to WAV extraction if video has no audio track or encoder is unavailable
+    } finally {
+      try {
+        ff?.terminate();
+      } catch {
+        // Ignore cleanup
+      }
+    }
+  }
+
+  return extractMono16kWavBase64(asset, onStatus);
 }
 
 /**

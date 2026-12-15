@@ -1,5 +1,5 @@
 export type PlanTier = 'free' | 'pro_waitlist';
-export type StudioEngineModelId = 'groq-cloud' | 'gemini-byok' | 'local-dsp';
+export type StudioEngineModelId = 'vela-v5-onnx' | 'groq-cloud' | 'gemini-byok' | 'local-dsp';
 export type StudioModelId = StudioEngineModelId;
 
 export interface PlanDefinition {
@@ -26,7 +26,7 @@ export interface StudioModelSpec {
   id: StudioEngineModelId;
   label: string;
   tier: PlanTier;
-  provider: 'groq' | 'gemini' | 'local-dsp';
+  provider: 'vela-v5-onnx' | 'groq' | 'gemini' | 'local-dsp';
   speedRating: 1 | 2 | 3 | 4 | 5;
   qualityRating: 1 | 2 | 3 | 4 | 5;
   speedClass: {
@@ -111,6 +111,20 @@ export const PLANS: Record<PlanTier, PlanDefinition> = {
 
 export const STUDIO_MODELS: StudioModelSpec[] = [
   {
+    id: 'vela-v5-onnx',
+    label: 'Vela AI v5 (myriaaa/vela-ai-v5 · ONNX)',
+    tier: 'free',
+    provider: 'vela-v5-onnx',
+    speedRating: 5,
+    qualityRating: 5,
+    speedClass: { de: 'ONNX Browser + Whisper', en: 'ONNX Browser + Whisper' },
+    badge: { de: 'Eigene KI · q8 ONNX', en: 'Custom AI · q8 ONNX' },
+    description: {
+      de: 'Extrahiert Mono-MP3 per FFmpeg.wasm, holt echte Wort-Timestamps via Groq Whisper und klassifiziert CUT/KEEP/ZOOM/OVERLAY/SPEED_2X/BROLL dynamisch mit myriaaa/vela-ai-v5 im Browser.',
+      en: 'Extracts mono MP3 via FFmpeg.wasm, fetches real word timestamps via Groq Whisper, and classifies CUT/KEEP/ZOOM/OVERLAY/SPEED_2X/BROLL dynamically via myriaaa/vela-ai-v5.',
+    },
+  },
+  {
     id: 'groq-cloud',
     label: 'Groq Whisper + Llama 3.3',
     tier: 'free',
@@ -159,13 +173,18 @@ export function normalizePlanTier(raw: unknown): PlanTier {
 }
 
 export function normalizeEngineModel(raw: unknown): StudioEngineModelId {
-  if (raw === 'groq-cloud' || raw === 'gemini-byok' || raw === 'local-dsp') {
+  if (
+    raw === 'vela-v5-onnx' ||
+    raw === 'groq-cloud' ||
+    raw === 'gemini-byok' ||
+    raw === 'local-dsp'
+  ) {
     return raw;
   }
   if (typeof raw === 'string' && raw.startsWith('gemini-')) {
     return 'gemini-byok';
   }
-  return 'local-dsp';
+  return 'vela-v5-onnx';
 }
 
 export function canUseModel(_userTier: PlanTier, _modelId: StudioEngineModelId): boolean {

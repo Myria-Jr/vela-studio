@@ -166,7 +166,14 @@ export interface TimelineClip {
   fxIntensity?: number;
   aiOrigin?: 'manual' | 'style-dna' | 'ai-director' | 'smart-utility' | 'cut-bridge';
   /** Schnitt-Bridge overlay presentation (image / video overlays) */
-  overlayLayout?: 'fullscreen' | 'pip-top-right' | 'pip-top-left' | 'pip-bottom' | 'center-card';
+  overlayLayout?:
+    | 'fullscreen'
+    | 'pip-top-right'
+    | 'pip-top-left'
+    | 'pip-bottom'
+    | 'center-card'
+    | 'banner-top'
+    | 'badge-top-right';
   animationIn?: 'fade' | 'slide-up' | 'slide-left' | 'zoom-in' | 'pop' | 'none';
   animationOut?: 'fade' | 'slide-down' | 'zoom-out' | 'none';
   /** Seconds, default 0.35 */

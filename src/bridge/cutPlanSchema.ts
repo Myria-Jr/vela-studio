@@ -13,7 +13,15 @@ import type {
   OverlayLayout,
 } from './cutPlan.types.ts';
 
-const LAYOUTS: OverlayLayout[] = ['fullscreen', 'pip-top-right', 'pip-top-left', 'pip-bottom', 'center-card'];
+const LAYOUTS: OverlayLayout[] = [
+  'fullscreen',
+  'pip-top-right',
+  'pip-top-left',
+  'pip-bottom',
+  'center-card',
+  'banner-top',
+  'badge-top-right',
+];
 const ANIM_IN: OverlayAnimIn[] = ['fade', 'slide-up', 'slide-left', 'zoom-in', 'pop', 'none'];
 const ANIM_OUT: OverlayAnimOut[] = ['fade', 'slide-down', 'zoom-out', 'none'];
 const CAPTION_PRESETS: CutCaptionPreset[] = ['tiktok-pop', 'gaming-bold', 'minimal-lower', 'editorial-clean'];

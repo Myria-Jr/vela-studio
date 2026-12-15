@@ -4,6 +4,7 @@ dist-electron
 release
 build
 public/ffmpeg
+public/transformers
 .env
 .env.*
 *.log

@@ -10,7 +10,9 @@ export type OverlayLayout =
   | 'pip-top-right'
   | 'pip-top-left'
   | 'pip-bottom'
-  | 'center-card';
+  | 'center-card'
+  | 'banner-top'
+  | 'badge-top-right';
 
 export type OverlayAnimIn = 'fade' | 'slide-up' | 'slide-left' | 'zoom-in' | 'pop' | 'none';
 export type OverlayAnimOut = 'fade' | 'slide-down' | 'zoom-out' | 'none';

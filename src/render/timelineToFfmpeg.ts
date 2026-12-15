@@ -82,14 +82,15 @@ function linearToDb(vol: number): number {
 /** Builds chained FFmpeg `atempo` filters (valid range per filter is 0.5..2.0). */
 function buildAtempoChain(speed: number): string {
   if (Math.abs(speed - 1) <= 0.03) return '';
+  if (Math.abs(speed - 2) <= 0.02) return ',atempo=2.0';
   const parts: string[] = [];
   let rem = Math.max(0.25, Math.min(4.0, speed));
   while (rem > 2.0) {
-    parts.push('atempo=2.0000');
+    parts.push('atempo=2.0');
     rem /= 2.0;
   }
   while (rem < 0.5) {
-    parts.push('atempo=0.5000');
+    parts.push('atempo=0.5');
     rem /= 0.5;
   }
   if (Math.abs(rem - 1) > 0.01) {
@@ -199,7 +200,7 @@ export function compileTimelineToFfmpeg(
     const peakScale = peakScaleForClip(clip);
     const zoomChain =
       peakScale > 1.015
-        ? `,scale=${Math.round((W * peakScale) / 2) * 2}:${Math.round((H * peakScale) / 2) * 2},crop=${W}:${H}`
+        ? `,crop=trunc(iw/${peakScale.toFixed(2)}/2)*2:trunc(ih/${peakScale.toFixed(2)}/2)*2,scale=${W}:${H}`
         : '';
 
     const g = clip.colorGrade;
@@ -210,7 +211,9 @@ export function compileTimelineToFfmpeg(
       : '';
 
     const speedPtsExpr =
-      Math.abs(speedFactor - 1) > 0.03
+      Math.abs(speedFactor - 2) <= 0.02
+        ? '0.5*(PTS-STARTPTS)'
+        : Math.abs(speedFactor - 1) > 0.03
         ? `(PTS-STARTPTS)/${speedFactor.toFixed(4)}`
         : 'PTS-STARTPTS';
 
@@ -294,11 +297,13 @@ export function compileTimelineToFfmpeg(
     const animIn = ov.animationIn || 'fade';
     const animOut = ov.animationOut || 'fade';
 
+    const isTransparentGraphic = layout === 'badge-top-right' || layout === 'banner-top';
     const totalFrames = Math.max(2, Math.round(dur * fps));
-    const scaleOrKenBurns =
-      asset.kind === 'image' && ov.kenBurns
-        ? `scale=${Math.round(box.w * 1.16)}:${Math.round(box.h * 1.16)}:force_original_aspect_ratio=increase,crop=${Math.round(box.w * 1.16)}:${Math.round(box.h * 1.16)},zoompan=z='min(1.10,1+0.10*on/${totalFrames})':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${box.w}x${box.h}:fps=${fps}`
-        : `scale=${box.w}:${box.h}:force_original_aspect_ratio=increase,crop=${box.w}:${box.h},fps=${fps}`;
+    const scaleOrKenBurns = isTransparentGraphic
+      ? `scale=${box.w}:${box.h},fps=${fps}`
+      : asset.kind === 'image' && ov.kenBurns
+      ? `scale=${Math.round(box.w * 1.16)}:${Math.round(box.h * 1.16)}:force_original_aspect_ratio=increase,crop=${Math.round(box.w * 1.16)}:${Math.round(box.h * 1.16)},zoompan=z='min(1.10,1+0.10*on/${totalFrames})':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${box.w}x${box.h}:fps=${fps}`
+      : `scale=${box.w}:${box.h}:force_original_aspect_ratio=increase,crop=${box.w}:${box.h},fps=${fps}`;
 
     const trimHead =
       asset.kind === 'video'

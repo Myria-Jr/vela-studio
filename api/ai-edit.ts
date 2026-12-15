@@ -61,13 +61,14 @@ async function transcribeWithGroqWhisper(
     throw new Error('Extrahierte Audiospur war leer oder zu kurz für eine Transkription.');
   }
 
-  const ext = mimeType.includes('mp3')
-    ? 'mp3'
-    : mimeType.includes('webm')
-    ? 'webm'
-    : mimeType.includes('m4a') || mimeType.includes('mp4')
-    ? 'm4a'
-    : 'wav';
+  const ext =
+    mimeType.includes('mp3') || mimeType.includes('mpeg')
+      ? 'mp3'
+      : mimeType.includes('webm')
+      ? 'webm'
+      : mimeType.includes('m4a') || mimeType.includes('mp4')
+      ? 'm4a'
+      : 'wav';
 
   const form = new FormData();
   form.append('file', new Blob([rawBytes], { type: mimeType }), `audio.${ext}`);

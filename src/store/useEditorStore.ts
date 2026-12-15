@@ -18,7 +18,7 @@ import {
   CutPlanStats,
   RenderJobState,
 } from '../bridge/cutPlan.types';
-import { computeCutPlanStats } from '../bridge/cutPlanSchema';
+import { computeCutPlanStats, mapSourceToOutputSnap } from '../bridge/cutPlanSchema';
 import { cutPlanToTracks } from '../bridge/cutPlanToTimeline';
 import {
   MissingApiKeyError,
@@ -27,6 +27,18 @@ import {
   PipelineStageStatus,
   planCutWithBridge,
 } from '../bridge/geminiCutPlanner';
+import type { AudioAnalysisMeta } from '../../lib/ai-engine';
+import {
+  classifiedSegmentsToCutPlan,
+  summarizeCounts,
+  type VelaClassificationSummary,
+  type VelaCutLabel,
+} from '../../lib/velaOnnxEngine';
+import {
+  createOverlayBannerAsset,
+  createSpeed2xBadgeAsset,
+  fetchBrollImageAsset,
+} from '../engine/velaGraphicAssets';
 import { audioScheduler } from '../engine/audioScheduler';
 import { evictCachedMediaElement } from '../engine/compositor';
 import { createInitialDemoAssets } from '../engine/demoMedia';
@@ -270,7 +282,7 @@ const PREFS_STORAGE_KEY = 'vela_user_prefs_v1';
 const DEFAULT_USER_PREFERENCES: UserPreferences = {
   defaultAspectRatio: '16:9',
   defaultCaptionPreset: 'tiktok-storyteller',
-  defaultModelId: 'groq-cloud',
+  defaultModelId: 'vela-v5-onnx',
   autoClarity: true,
   autoDucking: true,
   cloudAutoSync: true,
@@ -280,6 +292,7 @@ function createInitialPipelineStages(): PipelineStageState[] {
   return [
     { key: 'extract', label: 'Audio extrahieren', detail: 'Wartet…', status: 'pending', progressPct: 0 },
     { key: 'transcribe', label: 'Transkribieren', detail: 'Wartet…', status: 'pending', progressPct: 0 },
+    { key: 'model', label: 'Vela AI v5 ONNX', detail: 'Wartet…', status: 'pending', progressPct: 0 },
     { key: 'plan', label: 'Schnitte planen', detail: 'Wartet…', status: 'pending', progressPct: 0 },
     { key: 'render', label: 'Video rendern', detail: 'Bereit für FFmpeg.wasm', status: 'pending', progressPct: 0 },
   ];
@@ -374,7 +387,7 @@ export interface EditorState {
   lastAppliedEdl: CompiledEDL | null;
   aiImpactStats: AiImpactStats | null;
 
-  // Schnitt-Bridge (Chat Attachments + CutPlan + FFmpeg Background Render)
+  // Schnitt-Bridge (Chat Attachments + CutPlan + Vela v5 ONNX + FFmpeg Background Render)
   chatAttachments: ChatAttachmentRef[];
   activeCutPlan: CutPlan | null;
   cutPlansById: Record<
@@ -385,6 +398,27 @@ export interface EditorState {
       engine: 'gemini-bridge' | 'local-neural';
     }
   >;
+  velaClassificationsById: Record<
+    string,
+    {
+      summary: VelaClassificationSummary;
+      mainAssetId: string;
+      audioMeta: AudioAnalysisMeta;
+      prompt: string;
+      refs: import('../bridge/cutPlan.types').BridgeAssetRef[];
+      cutPlanId: string;
+      speedBadgeAssetId?: string;
+      bannerAssetIdsBySegIdx: Record<number, string>;
+      brollAssetIdsBySegIdx: Record<number, string>;
+      isUpdating?: boolean;
+    }
+  >;
+  modelDownloadState: {
+    active: boolean;
+    progressPct: number;
+    file: string;
+    status: string;
+  } | null;
   renderJob: RenderJobState;
   pipelineStages: PipelineStageState[];
   pipelineProgressPct: number;
@@ -514,6 +548,12 @@ export interface EditorState {
   cycleChatAttachmentRole: (assetId: string) => void;
   clearChatAttachments: () => void;
   runCutBridge: (prompt?: string) => Promise<void>;
+  updateVelaSegmentLabel: (
+    classificationId: string,
+    segmentIndex: number,
+    newLabel: VelaCutLabel
+  ) => Promise<void>;
+  seekToVelaSegment: (classificationId: string, segmentIndex: number) => void;
   startFfmpegRender: (opts?: {
     resolution?: '720p' | '1080p' | '4k';
     fps?: 24 | 30 | 60;
@@ -629,6 +669,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   chatAttachments: [],
   activeCutPlan: null,
   cutPlansById: {},
+  velaClassificationsById: {},
+  modelDownloadState: null,
   renderJob: {
     status: 'idle',
     progress: 0,
@@ -643,6 +685,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   geminiConfig: {
     apiKey: '',
     groqApiKey: '',
+    hfToken: '',
     model: 'gemini-4-hydrogen',
     connected: false,
   },
@@ -650,7 +693,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
   currentPlan: 'free',
   dailyCutCount: 0,
-  selectedEngineModel: 'groq-cloud',
+  selectedEngineModel: 'vela-v5-onnx',
   isPricingModalOpen: false,
   isLegalModalOpen: false,
 
@@ -1088,7 +1131,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             set((s) => ({
               groqServerConfigured: configured,
               selectedEngineModel:
-                configured || s.geminiConfig.groqApiKey
+                s.selectedEngineModel === 'vela-v5-onnx'
+                  ? 'vela-v5-onnx'
+                  : configured || s.geminiConfig.groqApiKey
                   ? 'groq-cloud'
                   : s.geminiConfig.connected
                   ? 'gemini-byok'
@@ -2179,18 +2224,137 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         geminiConfig: state.geminiConfig,
         selectedModel: state.selectedEngineModel,
         allowHook: true,
+        onModelProgress: (p) => {
+          set({
+            modelDownloadState: {
+              active: p.progress < 100 && p.status !== 'ready',
+              progressPct: p.progress,
+              file: p.file || 'myriaaa/vela-ai-v5',
+              status: p.status,
+            },
+          });
+        },
         onStageEvent: updateStage,
       });
 
       const latest = get();
       latest.pushHistory();
 
+      let nextRatio = latest.aspectRatio;
+      if (mainRef && mainAsset.width > 0 && mainAsset.height > 0) {
+        const r = mainAsset.width / mainAsset.height;
+        nextRatio = r < 0.68 ? '9:16' : r < 0.9 ? '4:5' : r <= 1.15 ? '1:1' : '16:9';
+      }
+
       const createdAssets: MediaAsset[] = [];
       const augmentedRefs = [...res.refs];
+      let finalPlan = res.plan;
+      let velaClassificationId: string | undefined;
 
-      if (res.plan.generatedImages && res.plan.generatedImages.length > 0) {
-        for (let idx = 0; idx < res.plan.generatedImages.length; idx++) {
-          const g = res.plan.generatedImages[idx];
+      // Materialize real graphic/B-Roll assets for all 6 myriaaa/vela-ai-v5 commands
+      let speedBadgeAssetId: string | undefined;
+      const bannerAssetIdsBySegIdx: Record<number, string> = {};
+      const brollAssetIdsBySegIdx: Record<number, string> = {};
+      let updatedSummary = res.velaClassification;
+
+      if (updatedSummary && res.audioMeta) {
+        updateStage('plan', 'running', 'Erzeuge OVERLAY-Banner, 2x-Badge & B-Roll (/api/broll)…', 90);
+        const overlayBannerRefByIndex = new Map<number, string>();
+        const brollRefByIndex = new Map<number, string>();
+        let speedBadgeRef: string | undefined;
+
+        const hasSpeed2x = updatedSummary.segments.some((s) => s.label === 'SPEED_2X');
+        if (hasSpeed2x) {
+          const badgeAsset = await createSpeed2xBadgeAsset();
+          createdAssets.push(badgeAsset);
+          speedBadgeAssetId = badgeAsset.id;
+          speedBadgeRef = 'vela_badge_2x';
+          augmentedRefs.push({
+            ref: speedBadgeRef,
+            assetId: badgeAsset.id,
+            role: 'overlay',
+            kind: 'image',
+            name: badgeAsset.name,
+            duration: mainAsset.duration,
+          });
+        }
+
+        const nextSegs = await Promise.all(
+          updatedSummary.segments.map(async (seg) => {
+            if (seg.label === 'OVERLAY') {
+              const bannerAsset = await createOverlayBannerAsset(
+                seg.overlayBannerText || seg.text,
+                nextRatio
+              );
+              createdAssets.push(bannerAsset);
+              bannerAssetIdsBySegIdx[seg.index] = bannerAsset.id;
+              const refKey = `vela_banner_${seg.index}`;
+              overlayBannerRefByIndex.set(seg.index, refKey);
+              augmentedRefs.push({
+                ref: refKey,
+                assetId: bannerAsset.id,
+                role: 'overlay',
+                kind: 'image',
+                name: bannerAsset.name,
+                duration: seg.durationSec,
+              });
+              return seg;
+            }
+            if (seg.label === 'BROLL') {
+              try {
+                const brollRes = await fetchBrollImageAsset(
+                  seg.brollPrompt || seg.text,
+                  seg.text,
+                  nextRatio,
+                  latest.geminiConfig.hfToken
+                );
+                createdAssets.push(brollRes.asset);
+                brollAssetIdsBySegIdx[seg.index] = brollRes.asset.id;
+                const refKey = `vela_broll_${seg.index}`;
+                brollRefByIndex.set(seg.index, refKey);
+                augmentedRefs.push({
+                  ref: refKey,
+                  assetId: brollRes.asset.id,
+                  role: 'overlay',
+                  kind: 'image',
+                  name: brollRes.asset.name,
+                  duration: seg.durationSec,
+                });
+                return {
+                  ...seg,
+                  brollAssetId: brollRes.asset.id,
+                  brollSource: brollRes.source,
+                  brollNotice: brollRes.notice,
+                  brollError: undefined,
+                };
+              } catch (err) {
+                return {
+                  ...seg,
+                  brollSource: 'error' as const,
+                  brollError: err instanceof Error ? err.message : String(err),
+                };
+              }
+            }
+            return seg;
+          })
+        );
+
+        updatedSummary = {
+          ...updatedSummary,
+          counts: summarizeCounts(nextSegs),
+          segments: nextSegs,
+        };
+        finalPlan = classifiedSegmentsToCutPlan(updatedSummary.segments, res.audioMeta, prompt, {
+          speedBadgeRef,
+          overlayBannerRefByIndex,
+          brollRefByIndex,
+        });
+        updateStage('plan', 'done', `${finalPlan.keepSegments.length} Segmente bereit`, 98);
+      }
+
+      if (finalPlan.generatedImages && finalPlan.generatedImages.length > 0) {
+        for (let idx = 0; idx < finalPlan.generatedImages.length; idx++) {
+          const g = finalPlan.generatedImages[idx];
           const genAsset = await generateImageAsset(g, latest.geminiConfig, idx);
           createdAssets.push(genAsset);
           const existingRefIdx = augmentedRefs.findIndex((r) => r.ref === g.ref);
@@ -2208,8 +2372,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
 
       let introAssetId: string | undefined;
-      if (res.plan.intro) {
-        const introAsset = await generateIntroCardAsset(res.plan.intro);
+      if (finalPlan.intro) {
+        const introAsset = await generateIntroCardAsset(finalPlan.intro);
         createdAssets.push(introAsset);
         introAssetId = introAsset.id;
       }
@@ -2218,7 +2382,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         createdAssets.length > 0 ? [...latest.mediaAssets, ...createdAssets] : latest.mediaAssets;
 
       const { tracks: nextTracks } = cutPlanToTracks({
-        plan: res.plan,
+        plan: finalPlan,
         prevTracks: latest.tracks,
         assets: nextMediaAssets,
         mainAssetId: mainAsset.id,
@@ -2226,14 +2390,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         introAssetId,
       });
 
-      let nextRatio = latest.aspectRatio;
-      if (mainRef && mainAsset.width > 0 && mainAsset.height > 0) {
-        const r = mainAsset.width / mainAsset.height;
-        nextRatio = r < 0.68 ? '9:16' : r < 0.9 ? '4:5' : r <= 1.15 ? '1:1' : '16:9';
-      }
-
       const planId = uid('cutplan');
-      const planStats = computeCutPlanStats(res.plan, mainAsset.duration);
+      if (updatedSummary && res.audioMeta) {
+        velaClassificationId = uid('velacls');
+      }
+      const planStats = computeCutPlanStats(finalPlan, mainAsset.duration);
       const impact = computeAiImpactStats(mainAsset.duration, nextTracks);
       const firstMain = nextTracks.find((t) => t.type === 'video-main')?.clips[0]?.id || null;
 
@@ -2242,9 +2403,10 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         id: uid('msg'),
         role: 'assistant',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        content: res.plan.summary,
-        cutPlanId: planId,
-        checklist: doneStages.slice(0, 3).map((st) => ({
+        content: finalPlan.summary,
+        cutPlanId: velaClassificationId ? undefined : planId,
+        velaClassificationId,
+        checklist: doneStages.slice(0, 4).map((st) => ({
           id: st.key,
           label: `${st.label}: ${st.detail}`,
           status: 'done',
@@ -2260,13 +2422,31 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           : s.reframe,
         selectedClipId: firstMain,
         playheadTime: 0,
-        activeCutPlan: res.plan,
+        activeCutPlan: finalPlan,
+        modelDownloadState: null,
         cutPlansById: {
           ...s.cutPlansById,
-          [planId]: { plan: res.plan, stats: planStats, engine: res.engine },
+          [planId]: { plan: finalPlan, stats: planStats, engine: res.engine },
         },
-        audioClarityEnabled: res.plan.audio.voiceClarity,
-        autoDuckingEnabled: res.plan.audio.duckUnderSpeech,
+        velaClassificationsById:
+          velaClassificationId && updatedSummary && res.audioMeta
+            ? {
+                ...s.velaClassificationsById,
+                [velaClassificationId]: {
+                  summary: updatedSummary,
+                  mainAssetId: mainAsset.id,
+                  audioMeta: res.audioMeta,
+                  prompt,
+                  refs: augmentedRefs,
+                  cutPlanId: planId,
+                  speedBadgeAssetId,
+                  bannerAssetIdsBySegIdx,
+                  brollAssetIdsBySegIdx,
+                },
+              }
+            : s.velaClassificationsById,
+        audioClarityEnabled: finalPlan.audio.voiceClarity,
+        autoDuckingEnabled: finalPlan.audio.duckUnderSpeech,
         aiImpactStats: impact,
         isAiExecuting: false,
         liveChecklist: [],
@@ -2282,8 +2462,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         latest.masterVolume,
         false,
         {
-          audioClarity: res.plan.audio.voiceClarity,
-          autoDucking: res.plan.audio.duckUnderSpeech,
+          audioClarity: finalPlan.audio.voiceClarity,
+          autoDucking: finalPlan.audio.duckUnderSpeech,
         }
       );
       get().triggerAutoSave();
@@ -2301,6 +2481,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       set((s) => ({
         isAiExecuting: false,
         liveChecklist: [],
+        modelDownloadState: null,
         chatAttachments: attached,
         missingKeyPrompt: isMissingKey
           ? { message, promptText: prompt, attachments: attached }
@@ -2311,6 +2492,189 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         aiMessages: [...s.aiMessages, errMsg],
       }));
     }
+  },
+
+  updateVelaSegmentLabel: async (classificationId, segmentIndex, newLabel) => {
+    const state = get();
+    const record = state.velaClassificationsById[classificationId];
+    if (!record) return;
+
+    set((s) => ({
+      velaClassificationsById: {
+        ...s.velaClassificationsById,
+        [classificationId]: { ...record, isUpdating: true },
+      },
+    }));
+
+    const createdAssets: MediaAsset[] = [];
+    const nextRefs = [...record.refs];
+    let nextBadgeId = record.speedBadgeAssetId;
+    const nextBanners = { ...record.bannerAssetIdsBySegIdx };
+    const nextBrolls = { ...record.brollAssetIdsBySegIdx };
+
+    let speedBadgeRef = nextBadgeId
+      ? nextRefs.find((r) => r.assetId === nextBadgeId)?.ref
+      : undefined;
+    if (newLabel === 'SPEED_2X' && !nextBadgeId) {
+      const badgeAsset = await createSpeed2xBadgeAsset();
+      createdAssets.push(badgeAsset);
+      nextBadgeId = badgeAsset.id;
+      speedBadgeRef = 'vela_badge_2x';
+      nextRefs.push({
+        ref: speedBadgeRef,
+        assetId: badgeAsset.id,
+        role: 'overlay',
+        kind: 'image',
+        name: badgeAsset.name,
+        duration: record.audioMeta.duration,
+      });
+    }
+
+    const updatedSegments = await Promise.all(
+      record.summary.segments.map(async (seg) => {
+        if (seg.index !== segmentIndex) return seg;
+        const patched = { ...seg, label: newLabel, userOverride: true };
+        if (newLabel === 'OVERLAY' && !nextBanners[seg.index]) {
+          const banner = await createOverlayBannerAsset(
+            patched.overlayBannerText || patched.text,
+            get().aspectRatio
+          );
+          createdAssets.push(banner);
+          nextBanners[seg.index] = banner.id;
+          nextRefs.push({
+            ref: `vela_banner_${seg.index}`,
+            assetId: banner.id,
+            role: 'overlay',
+            kind: 'image',
+            name: banner.name,
+            duration: patched.durationSec,
+          });
+        }
+        if (newLabel === 'BROLL' && !nextBrolls[seg.index]) {
+          try {
+            const brollRes = await fetchBrollImageAsset(
+              patched.brollPrompt || patched.text,
+              patched.text,
+              get().aspectRatio,
+              get().geminiConfig.hfToken
+            );
+            createdAssets.push(brollRes.asset);
+            nextBrolls[seg.index] = brollRes.asset.id;
+            nextRefs.push({
+              ref: `vela_broll_${seg.index}`,
+              assetId: brollRes.asset.id,
+              role: 'overlay',
+              kind: 'image',
+              name: brollRes.asset.name,
+              duration: patched.durationSec,
+            });
+            return {
+              ...patched,
+              brollAssetId: brollRes.asset.id,
+              brollSource: brollRes.source,
+              brollNotice: brollRes.notice,
+              brollError: undefined,
+            };
+          } catch (err) {
+            return {
+              ...patched,
+              brollSource: 'error' as const,
+              brollError: err instanceof Error ? err.message : String(err),
+            };
+          }
+        }
+        return patched;
+      })
+    );
+
+    const overlayBannerRefByIndex = new Map<number, string>();
+    const brollRefByIndex = new Map<number, string>();
+    for (const seg of updatedSegments) {
+      if (seg.label === 'OVERLAY' && nextBanners[seg.index]) {
+        const refObj = nextRefs.find((r) => r.assetId === nextBanners[seg.index]);
+        if (refObj) overlayBannerRefByIndex.set(seg.index, refObj.ref);
+      }
+      if (seg.label === 'BROLL' && nextBrolls[seg.index]) {
+        const refObj = nextRefs.find((r) => r.assetId === nextBrolls[seg.index]);
+        if (refObj) brollRefByIndex.set(seg.index, refObj.ref);
+      }
+    }
+
+    const updatedPlan = classifiedSegmentsToCutPlan(
+      updatedSegments,
+      record.audioMeta,
+      record.prompt,
+      { speedBadgeRef, overlayBannerRefByIndex, brollRefByIndex }
+    );
+
+    const latest = get();
+    latest.pushHistory();
+    const nextMediaAssets =
+      createdAssets.length > 0 ? [...latest.mediaAssets, ...createdAssets] : latest.mediaAssets;
+
+    const { tracks: nextTracks } = cutPlanToTracks({
+      plan: updatedPlan,
+      prevTracks: latest.tracks,
+      assets: nextMediaAssets,
+      mainAssetId: record.mainAssetId,
+      refs: nextRefs,
+    });
+
+    const nextSummary: VelaClassificationSummary = {
+      ...record.summary,
+      counts: summarizeCounts(updatedSegments),
+      segments: updatedSegments,
+    };
+    const nextStats = computeCutPlanStats(updatedPlan, record.audioMeta.duration);
+    const impact = computeAiImpactStats(record.audioMeta.duration, nextTracks);
+
+    set((s) => ({
+      mediaAssets: nextMediaAssets,
+      tracks: nextTracks,
+      activeCutPlan: updatedPlan,
+      aiImpactStats: impact,
+      cutPlansById: {
+        ...s.cutPlansById,
+        [record.cutPlanId]: { plan: updatedPlan, stats: nextStats, engine: 'local-neural' },
+      },
+      velaClassificationsById: {
+        ...s.velaClassificationsById,
+        [classificationId]: {
+          ...record,
+          summary: nextSummary,
+          refs: nextRefs,
+          speedBadgeAssetId: nextBadgeId,
+          bannerAssetIdsBySegIdx: nextBanners,
+          brollAssetIdsBySegIdx: nextBrolls,
+          isUpdating: false,
+        },
+      },
+    }));
+
+    audioScheduler.resyncIfPlaying(
+      nextTracks,
+      nextMediaAssets,
+      get().playheadTime,
+      get().masterVolume,
+      false,
+      {
+        audioClarity: updatedPlan.audio.voiceClarity,
+        autoDucking: updatedPlan.audio.duckUnderSpeech,
+      }
+    );
+    get().triggerAutoSave();
+  },
+
+  seekToVelaSegment: (classificationId, segmentIndex) => {
+    const state = get();
+    const record = state.velaClassificationsById[classificationId];
+    const seg = record?.summary.segments.find((s) => s.index === segmentIndex);
+    if (!seg) return;
+    const activePlan = state.activeCutPlan || state.cutPlansById[record.cutPlanId]?.plan;
+    const timelineSec = activePlan
+      ? mapSourceToOutputSnap(seg.start + 0.02, activePlan.keepSegments)
+      : seg.start;
+    state.setPlayheadTime(timelineSec);
   },
 
   startFfmpegRender: async (opts) => {
@@ -2484,7 +2848,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
 
     if (
       !isPresetRecipe &&
-      (state.chatAttachments.length > 0 ||
+      (state.selectedEngineModel === 'vela-v5-onnx' ||
+        state.selectedEngineModel === 'groq-cloud' ||
+        state.chatAttachments.length > 0 ||
         state.activeCutPlan !== null ||
         state.geminiConfig.connected ||
         /bild|image|einblend|musik|music|schnittplan|ffmpeg|pausen|untertitel/i.test(trimmed))

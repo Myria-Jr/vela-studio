@@ -20,6 +20,11 @@ import {
 } from '../src/bridge/promptDirectiveParser.ts';
 import { resolveApiBase } from '../src/services/cloudSyncService.ts';
 import type { GeminiModelId } from '../src/types/edl.ts';
+import {
+  classifySegmentsWithVelaV5,
+  classifiedSegmentsToCutPlan,
+  type VelaModelLoadProgress,
+} from './velaOnnxEngine.ts';
 
 // ---------------------------------------------------------------------------
 // Public Modular AI Engine Contract (ready for custom ONNX / endpoint models)
@@ -58,10 +63,10 @@ export interface AudioAnalysisMeta {
   suggestedGrade?: CutPlan['autoColorGrade'];
 }
 
-export type AiProviderId = 'groq' | 'gemini' | 'local-dsp' | (string & {});
+export type AiProviderId = 'vela-v5-onnx' | 'groq' | 'gemini' | 'local-dsp' | (string & {});
 
 export interface AiPlanOptions {
-  /** Preferred engine provider ('groq' | 'gemini' | 'local-dsp' or custom registered id). */
+  /** Preferred engine provider ('vela-v5-onnx' | 'groq' | 'gemini' | 'local-dsp' or custom registered id). */
   provider?: AiProviderId;
   /** Optional browser-supplied Groq API key (when not configured as server env var). */
   groqApiKey?: string;
@@ -70,6 +75,7 @@ export interface AiPlanOptions {
   geminiModel?: GeminiModelId;
   allowColdOpenHook?: boolean;
   onProgress?: (pct: number, stage: string) => void;
+  onModelProgress?: (p: VelaModelLoadProgress) => void;
 }
 
 export interface AiPlanCallInput {
@@ -488,7 +494,25 @@ Erfinde KEINE Untertitel, wenn transcript leer ist. Alle Zeiten strikt zwischen 
   },
 };
 
+export const velaV5OnnxProvider: AiCutPlannerProvider = {
+  id: 'vela-v5-onnx',
+  label: 'Vela AI v5 (myriaaa/vela-ai-v5 · ONNX)',
+  requiresApiKey: false,
+  description: {
+    de: 'Lädt dein selbst trainiertes Modell myriaaa/vela-ai-v5 (q8 ONNX) dynamisch im Browser und klassifiziert CUT, KEEP, ZOOM, OVERLAY, SPEED_2X & BROLL.',
+    en: 'Dynamically loads your self-trained myriaaa/vela-ai-v5 (q8 ONNX) model in-browser to classify CUT, KEEP, ZOOM, OVERLAY, SPEED_2X & BROLL.',
+  },
+  async planCuts({ transcript, audioMeta, prompt, options }) {
+    const summary = await classifySegmentsWithVelaV5(transcript.segments, {
+      userPrompt: prompt,
+      onModelProgress: options.onModelProgress,
+    });
+    return classifiedSegmentsToCutPlan(summary.segments, audioMeta, prompt);
+  },
+};
+
 // Register default built-in providers
+REGISTRY.set(velaV5OnnxProvider.id, velaV5OnnxProvider);
 REGISTRY.set(groqProvider.id, groqProvider);
 REGISTRY.set(geminiProvider.id, geminiProvider);
 REGISTRY.set(localDspProvider.id, localDspProvider);

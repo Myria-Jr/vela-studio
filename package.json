@@ -20,6 +20,7 @@
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
     "@google/genai": "^3.5.0",
+    "@huggingface/transformers": "^4.3.2",
     "@vercel/blob": "^2.9.0",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",

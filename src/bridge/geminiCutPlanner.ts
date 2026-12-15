@@ -4,17 +4,23 @@ import {
   type AudioAnalysisMeta,
   type TranscriptData,
 } from '../../lib/ai-engine.ts';
+import {
+  classifySegmentsWithVelaV5,
+  classifiedSegmentsToCutPlan,
+  type VelaClassificationSummary,
+  type VelaModelLoadProgress,
+} from '../../lib/velaOnnxEngine.ts';
 import type { StudioEngineModelId } from '../billing/plans.ts';
 import { analyzeAudioDsp, type DspAnalysisResult } from '../engine/dspAnalyzer.ts';
 import { analyzeVideoVision, type VisionAnalysisResult } from '../engine/visionAnalyzer.ts';
 import { resolveApiBase } from '../services/cloudSyncService.ts';
 import type { MediaAsset } from '../types/editor.ts';
 import type { GeminiConfig } from '../types/edl.ts';
-import { extractMono16kWavBase64 } from './audioExtractor.ts';
+import { extractMonoMp3Base64 } from './audioExtractor.ts';
 import type { BridgeAssetRef, CutPlan, CutPlanTranscriptLine } from './cutPlan.types.ts';
 import { transcribeAudioWithGemini } from './speechTranscriber.ts';
 
-export type PipelineStageKey = 'extract' | 'transcribe' | 'plan' | 'render';
+export type PipelineStageKey = 'extract' | 'transcribe' | 'model' | 'plan' | 'render';
 export type PipelineStageStatus = 'pending' | 'running' | 'done' | 'skipped' | 'error';
 
 export interface PipelineStageState {
@@ -44,6 +50,7 @@ export interface PlanCutRequest {
   selectedModel?: StudioEngineModelId;
   allowHook?: boolean;
   onProgress?: (pct: number, stage: string) => void;
+  onModelProgress?: (p: VelaModelLoadProgress) => void;
   onStageEvent?: (
     key: PipelineStageKey,
     status: PipelineStageStatus,
@@ -60,6 +67,8 @@ export interface PlanCutResult {
   providerLabel: string;
   dspSummary?: string;
   subjectFocus?: { x: number; y: number };
+  velaClassification?: VelaClassificationSummary;
+  audioMeta?: AudioAnalysisMeta;
 }
 
 export function buildBridgeAssetRefs(
@@ -238,13 +247,13 @@ async function transcribeWithGroqEndpoint(
 
 export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutResult> {
   const refs = buildBridgeAssetRefs(req.mainAsset, req.overlayAssets, req.musicAsset);
-  const chosenEngine: StudioEngineModelId = req.selectedModel || 'local-dsp';
+  const chosenEngine: StudioEngineModelId = req.selectedModel || 'vela-v5-onnx';
 
   // -------------------------------------------------------------------------
-  // STAGE 1: Audio extrahieren (WebAudio RMS + 16kHz/8kHz Mono WAV / FFmpeg.wasm)
+  // STAGE 1: Audio extrahieren (FFmpeg.wasm Single-Threaded Core -> Mono-MP3 32k)
   // -------------------------------------------------------------------------
-  req.onStageEvent?.('extract', 'running', 'Extrahiere Audiospur & Sprachpegel…', 10);
-  req.onProgress?.(14, 'Audio extrahieren: Analyse & WAV-Extraktion…');
+  req.onStageEvent?.('extract', 'running', 'Extrahiere Mono-MP3 Audiospur via FFmpeg.wasm…', 10);
+  req.onProgress?.(14, 'Audio extrahieren: Mono-MP3 (-vn -ac 1 -ar 16000 -b:a 32k)…');
 
   const pLower = req.prompt.toLowerCase();
   const dsp = analyzeAudioDsp(req.mainAsset, req.musicAsset, {
@@ -253,14 +262,15 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   const vision = await analyzeVideoVision(req.mainAsset);
 
   const needsCloudAudio =
-    chosenEngine === 'groq-cloud' && !(req.mainAsset.transcriptSegments?.length);
+    (chosenEngine === 'groq-cloud' || chosenEngine === 'vela-v5-onnx') &&
+    !(req.mainAsset.transcriptSegments?.length);
   const extracted = needsCloudAudio
-    ? await extractMono16kWavBase64(req.mainAsset, (msg) => {
+    ? await extractMonoMp3Base64(req.mainAsset, (msg) => {
         req.onStageEvent?.('extract', 'running', msg, 20);
       })
     : {
         wavBase64: null,
-        mimeType: 'audio/wav',
+        mimeType: 'audio/mpeg',
         durationSec: req.mainAsset.duration,
         byteLength: 0,
         method: 'webaudio' as const,
@@ -303,11 +313,11 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       'transcribe',
       'done',
       `${transcript.segments.length} bestehende Transkriptzeilen geladen`,
-      55
+      48
     );
-  } else if (chosenEngine === 'groq-cloud') {
-    req.onStageEvent?.('transcribe', 'running', 'Groq Whisper transkribiert Audiospur…', 38);
-    req.onProgress?.(40, 'Transkribieren: Groq Whisper Large v3 Turbo…');
+  } else if (chosenEngine === 'groq-cloud' || chosenEngine === 'vela-v5-onnx') {
+    req.onStageEvent?.('transcribe', 'running', 'Groq Whisper (whisper-large-v3-turbo) transkribiert…', 34);
+    req.onProgress?.(36, 'Transkribieren: Groq Whisper Large v3 Turbo…');
 
     if (extracted.wavBase64) {
       transcript = await transcribeWithGroqEndpoint(
@@ -319,9 +329,9 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
         'transcribe',
         'done',
         transcript.segments.length > 0
-          ? `${transcript.segments.length} Sätze via Groq Whisper erkannt (${transcript.language})`
+          ? `${transcript.segments.length} Sätze & Wort-Timestamps via Groq Whisper erkannt (${transcript.language})`
           : 'Keine Sprache in der Audiospur erkannt',
-        55
+        48
       );
     } else {
       // No audio track in file -> check whether GROQ_API_KEY exists before planning
@@ -332,14 +342,19 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       if (!probeJson.configured && !req.geminiConfig.groqApiKey?.trim()) {
         throw new MissingApiKeyError(
           'Kein GROQ_API_KEY auf Vercel oder im Browser hinterlegt. Trage einen Key ein oder nutze die lokale Audio-DSP-Analyse.',
-          'groq-cloud'
+          chosenEngine
+        );
+      }
+      if (chosenEngine === 'vela-v5-onnx') {
+        throw new Error(
+          'Dieses Video enthält keine decodierbare Audiospur. myriaaa/vela-ai-v5 benötigt echte Whisper-Sprachsegmente.'
         );
       }
       req.onStageEvent?.(
         'transcribe',
         'skipped',
         'Video enthält keine decodierbare Audiospur — plane ohne Transkript.',
-        55
+        48
       );
     }
   } else if (chosenEngine === 'gemini-byok') {
@@ -377,8 +392,79 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   }
 
   // -------------------------------------------------------------------------
-  // STAGE 3: Schnitte planen via modularer lib/ai-engine.ts Schnittstelle
+  // STAGE 3: myriaaa/vela-ai-v5 ONNX Klassifizierung & Schnittplanung
   // -------------------------------------------------------------------------
+  const audioMeta = buildAudioMeta(req.mainAsset, refs, dsp, vision, req.previousPlan);
+
+  if (chosenEngine === 'vela-v5-onnx') {
+    req.onStageEvent?.(
+      'model',
+      'running',
+      'Lade myriaaa/vela-ai-v5 (ONNX q8) von Hugging Face…',
+      55
+    );
+    req.onProgress?.(55, 'Lade myriaaa/vela-ai-v5 (ONNX)…');
+
+    const summary = await classifySegmentsWithVelaV5(transcript.segments, {
+      userPrompt: req.prompt,
+      onModelProgress: (p) => {
+        req.onModelProgress?.(p);
+        const pct = Math.round(52 + (p.progress / 100) * 24);
+        const fileLabel = p.file ? p.file.split('/').pop() : 'ONNX';
+        req.onStageEvent?.(
+          'model',
+          'running',
+          `Lade ${fileLabel} (${Math.round(p.progress)}%)…`,
+          pct
+        );
+      },
+      onClassifyProgress: (done, total) => {
+        const pct = Math.round(76 + (done / Math.max(1, total)) * 12);
+        req.onStageEvent?.(
+          'model',
+          'running',
+          `Klassifiziere Segmente (${done}/${total})…`,
+          pct
+        );
+      },
+    });
+
+    req.onStageEvent?.(
+      'model',
+      'done',
+      `myriaaa/vela-ai-v5 (${summary.dtype}) · ${summary.segments.length} Segmente ausgewertet`,
+      88
+    );
+
+    const plan = classifiedSegmentsToCutPlan(summary.segments, audioMeta, req.prompt);
+
+    req.onStageEvent?.(
+      'plan',
+      'done',
+      `${plan.keepSegments.length} aktive Segmente für FFmpeg vorbereitet`,
+      95
+    );
+
+    return {
+      plan,
+      refs,
+      engine: 'local-neural',
+      providerId: 'vela-v5-onnx',
+      providerLabel: `myriaaa/vela-ai-v5 (${summary.dtype})`,
+      dspSummary: dsp.summaryNote,
+      subjectFocus: vision.subjectFocus,
+      velaClassification: summary,
+      audioMeta,
+    };
+  }
+
+  req.onStageEvent?.(
+    'model',
+    'skipped',
+    'Übersprungen (anderer Provider gewählt)',
+    62
+  );
+
   const providerId =
     chosenEngine === 'groq-cloud'
       ? 'groq'
@@ -394,7 +480,6 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   );
   req.onProgress?.(72, 'Schnitte planen…');
 
-  const audioMeta = buildAudioMeta(req.mainAsset, refs, dsp, vision, req.previousPlan);
   try {
     const detailed = await analyzeAndPlanCutsDetailed(transcript, audioMeta, req.prompt, {
       provider: providerId,
@@ -421,6 +506,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       providerLabel: detailed.providerLabel,
       dspSummary: dsp.summaryNote,
       subjectFocus: vision.subjectFocus,
+      audioMeta,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

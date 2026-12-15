@@ -16,9 +16,11 @@ export const ApiSettingsModal: React.FC = () => {
   const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
 
   const [groqKeyInput, setGroqKeyInput] = useState(geminiConfig.groqApiKey || '');
+  const [hfTokenInput, setHfTokenInput] = useState(geminiConfig.hfToken || '');
   const [geminiKeyInput, setGeminiKeyInput] = useState(geminiConfig.apiKey || '');
   const [engineChoice, setEngineChoice] = useState<StudioEngineModelId>(selectedEngineModel);
   const [serverGroqConfigured, setServerGroqConfigured] = useState<boolean | null>(null);
+  const [serverHfConfigured, setServerHfConfigured] = useState<boolean | null>(null);
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -29,13 +31,15 @@ export const ApiSettingsModal: React.FC = () => {
     fetch(`${resolveApiBase()}/api/ai-edit`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: { configured?: boolean } | null) => {
-        if (d && typeof d.configured === 'boolean') {
-          setServerGroqConfigured(d.configured);
-        } else {
-          setServerGroqConfigured(false);
-        }
+        setServerGroqConfigured(Boolean(d?.configured));
       })
       .catch(() => setServerGroqConfigured(false));
+    fetch(`${resolveApiBase()}/api/broll`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { hfConfigured?: boolean } | null) => {
+        setServerHfConfigured(Boolean(d?.hfConfigured));
+      })
+      .catch(() => setServerHfConfigured(false));
   }, [isOpen, selectedEngineModel]);
 
   if (!isOpen) return null;
@@ -44,16 +48,38 @@ export const ApiSettingsModal: React.FC = () => {
     setErrorMsg(null);
     setStatusMsg(null);
     const trimmedGroq = groqKeyInput.trim();
+    const trimmedHf = hfTokenInput.trim();
     const trimmedGemini = geminiKeyInput.trim();
 
     if (engineChoice === 'local-dsp') {
       updateGeminiConfig({
         apiKey: trimmedGemini,
         groqApiKey: trimmedGroq,
+        hfToken: trimmedHf,
         connected: false,
       });
       setSelectedEngineModel('local-dsp');
       setStatusMsg('Lokale Audio-DSP Analyse aktiv (100 % offline, kein API-Key nötig).');
+      return;
+    }
+
+    if (engineChoice === 'vela-v5-onnx') {
+      updateGeminiConfig({
+        apiKey: trimmedGemini,
+        groqApiKey: trimmedGroq,
+        hfToken: trimmedHf,
+        connected: Boolean(trimmedGroq || serverGroqConfigured),
+      });
+      setSelectedEngineModel('vela-v5-onnx');
+      if (trimmedGroq || serverGroqConfigured) {
+        setStatusMsg(
+          'Vela AI v5 (myriaaa/vela-ai-v5 ONNX + Groq Whisper) aktiviert.'
+        );
+      } else {
+        setErrorMsg(
+          'Hinweis: Für myriaaa/vela-ai-v5 wird ein GROQ_API_KEY für die echte Whisper-Transkription benötigt (oben/unten eintragen oder auf Vercel setzen).'
+        );
+      }
       return;
     }
 
@@ -63,6 +89,7 @@ export const ApiSettingsModal: React.FC = () => {
         updateGeminiConfig({
           apiKey: trimmedGemini,
           groqApiKey: trimmedGroq,
+          hfToken: trimmedHf,
           connected: Boolean(trimmedGroq || serverGroqConfigured),
         });
         setSelectedEngineModel('groq-cloud');
@@ -94,6 +121,7 @@ export const ApiSettingsModal: React.FC = () => {
       updateGeminiConfig({
         apiKey: trimmedGemini,
         groqApiKey: trimmedGroq,
+        hfToken: trimmedHf,
         connected: true,
         lastLatencyMs: res.latencyMs,
       });
@@ -205,6 +233,42 @@ export const ApiSettingsModal: React.FC = () => {
             value={groqKeyInput}
             onChange={(e) => setGroqKeyInput(e.target.value)}
             placeholder="gsk_... (optional, falls nicht in Vercel gesetzt)"
+            className="w-full rounded-[8px] bg-black border border-white/[0.14] focus:border-white/45 px-3 py-2 text-[12px] text-white outline-none font-mono"
+          />
+        </div>
+
+        {/* Hugging Face Token Input (/api/broll Flux-Schnell) */}
+        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11.5px] font-medium text-[#EDEDED] flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[#EDEDED]" />
+              <span>Hugging Face Token (/api/broll · Flux-Schnell)</span>
+            </label>
+            <a
+              href="https://huggingface.co/myriaaa/vela-ai-v5"
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[10px] text-[#A1A1A1] hover:text-white inline-flex items-center gap-1 shrink-0"
+            >
+              <span>myriaaa/vela-ai-v5</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="font-mono text-[10.5px] text-[#888888]">
+            B-Roll Status:{' '}
+            {serverHfConfigured === null ? (
+              'Prüfe…'
+            ) : serverHfConfigured ? (
+              <span className="text-emerald-300">HF_TOKEN auf Server konfiguriert ✓ (Flux-Schnell)</span>
+            ) : (
+              <span className="text-[#A1A1A1]">Kein Server HF_TOKEN · nutzt Wikimedia Stock-Fallback</span>
+            )}
+          </div>
+          <input
+            type="password"
+            value={hfTokenInput}
+            onChange={(e) => setHfTokenInput(e.target.value)}
+            placeholder="hf_... (optional für Flux-Schnell Bildgenerierung)"
             className="w-full rounded-[8px] bg-black border border-white/[0.14] focus:border-white/45 px-3 py-2 text-[12px] text-white outline-none font-mono"
           />
         </div>

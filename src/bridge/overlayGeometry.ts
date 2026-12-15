@@ -26,7 +26,13 @@ export function overlayBox(layout: OverlayLayout, W: number, H: number, srcW: nu
 
   let maxW: number;
   let maxH: number;
-  if (layout === 'center-card') {
+  if (layout === 'badge-top-right') {
+    maxW = W * (portrait ? 0.24 : 0.14);
+    maxH = H * (portrait ? 0.08 : 0.10);
+  } else if (layout === 'banner-top') {
+    maxW = W * (portrait ? 0.86 : 0.62);
+    maxH = H * (portrait ? 0.14 : 0.15);
+  } else if (layout === 'center-card') {
     maxW = W * (portrait ? 0.82 : 0.6);
     maxH = H * (portrait ? 0.44 : 0.62);
   } else if (layout === 'pip-bottom') {
@@ -50,6 +56,14 @@ export function overlayBox(layout: OverlayLayout, W: number, H: number, srcW: nu
   let x: number;
   let y: number;
   switch (layout) {
+    case 'badge-top-right':
+      x = W - w - margin;
+      y = margin + Math.round(H * (portrait ? 0.04 : 0.02));
+      break;
+    case 'banner-top':
+      x = Math.round((W - w) / 2);
+      y = margin + Math.round(H * (portrait ? 0.08 : 0.04));
+      break;
     case 'pip-top-left':
       x = margin;
       y = margin + Math.round(H * (portrait ? 0.07 : 0.02));

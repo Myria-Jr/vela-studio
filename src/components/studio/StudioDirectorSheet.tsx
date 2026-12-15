@@ -25,6 +25,7 @@ import { AttachmentChip } from './AttachmentChip';
 import { ChatComposer } from './ChatComposer';
 import { CutPlanCard } from './CutPlanCard';
 import { RenderJobPanel } from './RenderJobPanel';
+import { VelaDecisionCard } from './VelaDecisionCard';
 
 const CREATOR_RECIPES = [
   {
@@ -70,6 +71,7 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   const runAiDirectorPrompt = useEditorStore((s) => s.runAiDirectorPrompt);
   const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const cutPlansById = useEditorStore((s) => s.cutPlansById);
+  const modelDownloadState = useEditorStore((s) => s.modelDownloadState);
   const geminiConfig = useEditorStore((s) => s.geminiConfig);
   const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
   const pipelineStages = useEditorStore((s) => s.pipelineStages);
@@ -200,7 +202,9 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 }`}
               />
               <span className="truncate">
-                {selectedEngineModel === 'groq-cloud'
+                {selectedEngineModel === 'vela-v5-onnx'
+                  ? 'myriaaa/vela-ai-v5 (ONNX) · FFmpeg.wasm'
+                  : selectedEngineModel === 'groq-cloud'
                   ? 'Groq Whisper+Llama · FFmpeg.wasm'
                   : selectedEngineModel === 'gemini-byok'
                   ? 'Gemini API · FFmpeg.wasm'
@@ -325,6 +329,10 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                       </div>
                     )}
 
+                    {msg.velaClassificationId && (
+                      <VelaDecisionCard classificationId={msg.velaClassificationId} />
+                    )}
+
                     {planEntry && (
                       <CutPlanCard
                         plan={planEntry.plan}
@@ -377,6 +385,26 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                       style={{ width: `${Math.max(5, pipelineProgressPct)}%` }}
                     />
                   </div>
+                  {modelDownloadState && (
+                    <div className="rounded-[8px] bg-black border border-white/[0.10] px-2.5 py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2 font-mono text-[10px]">
+                        <span className="text-[#D4D4D8] truncate">
+                          ONNX Download: {modelDownloadState.file.split('/').pop()}
+                        </span>
+                        <span className="text-white tabular-timecode shrink-0">
+                          {Math.round(modelDownloadState.progressPct)}%
+                        </span>
+                      </div>
+                      <div className="h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 transition-all duration-150"
+                          style={{
+                            width: `${Math.max(3, Math.round(modelDownloadState.progressPct))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="space-y-1.5">
                     {pipelineStages.map((st, idx) => (
                       <div key={st.key} className="flex items-start gap-2 text-[11px]">

@@ -179,6 +179,8 @@ export interface AIChatMessage {
   attachments?: ChatAttachmentRef[];
   /** Present when the message carries a Schnitt-Bridge cut plan */
   cutPlanId?: string;
+  /** Present when the message carries a myriaaa/vela-ai-v5 interactive classification table */
+  velaClassificationId?: string;
   isError?: boolean;
 }
 
@@ -192,6 +194,7 @@ export type GeminiModelId =
 export interface GeminiConfig {
   apiKey: string;
   groqApiKey?: string;
+  hfToken?: string;
   model: GeminiModelId;
   connected: boolean;
   lastLatencyMs?: number;

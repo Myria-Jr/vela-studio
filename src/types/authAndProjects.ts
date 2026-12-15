@@ -1,3 +1,4 @@
+import type { StudioEngineModelId } from '../billing/plans';
 import {
   AspectRatio,
   HeadlineBadge,
@@ -11,7 +12,7 @@ export type AppRoute = 'landing' | 'auth' | 'hub' | 'studio' | 'account';
 export interface UserPreferences {
   defaultAspectRatio: AspectRatio;
   defaultCaptionPreset: 'tiktok-storyteller' | 'gaming-news' | 'clean-vlog' | 'viral-shorts';
-  defaultModelId: 'groq-cloud' | 'gemini-byok' | 'local-dsp';
+  defaultModelId: StudioEngineModelId;
   autoClarity: boolean;
   autoDucking: boolean;
   cloudAutoSync: boolean;

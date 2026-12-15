@@ -19,3 +19,17 @@ for (const file of ['ffmpeg-core.js', 'ffmpeg-core.wasm']) {
 }
 
 console.log('[copy-ffmpeg-core] Synced ffmpeg-core.js + ffmpeg-core.wasm -> public/ffmpeg/');
+
+const tfSrcDir = path.join(rootDir, 'node_modules', '@huggingface', 'transformers', 'dist');
+const tfOutDir = path.join(rootDir, 'public', 'transformers');
+if (fs.existsSync(tfSrcDir)) {
+  fs.mkdirSync(tfOutDir, { recursive: true });
+  for (const file of ['transformers.web.min.js', 'ort-wasm-simd-threaded.jsep.mjs']) {
+    const from = path.join(tfSrcDir, file);
+    const to = path.join(tfOutDir, file);
+    if (fs.existsSync(from)) {
+      fs.copyFileSync(from, to);
+    }
+  }
+  console.log('[copy-ffmpeg-core] Synced transformers.web.min.js -> public/transformers/');
+}

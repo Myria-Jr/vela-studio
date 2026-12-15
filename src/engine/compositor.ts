@@ -583,7 +583,9 @@ export function renderTimelineFrame(
           Boolean(ov.kenBurns)
         );
         const userOp = evaluateKeyframedValue(ov.keyframes, 'opacity', localT, ov.transform.opacity);
-        const radius = layout === 'fullscreen' ? 0 : ov.transform.borderRadius || 16;
+        const isTransparentGraphic = layout === 'badge-top-right' || layout === 'banner-top';
+        const radius =
+          layout === 'fullscreen' || isTransparentGraphic ? 0 : ov.transform.borderRadius || 16;
         const cx = boxX + baseBox.w / 2 + anim.dx * (activeContentRect.w || w) + ov.transform.x;
         const cy = boxY + baseBox.h / 2 + anim.dy * (activeContentRect.h || h) + ov.transform.y;
 
@@ -593,7 +595,7 @@ export function renderTimelineFrame(
         ctx.scale(anim.scale, anim.scale);
         ctx.translate(-baseBox.w / 2, -baseBox.h / 2);
 
-        if (layout !== 'fullscreen') {
+        if (layout !== 'fullscreen' && !isTransparentGraphic) {
           ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
           ctx.shadowBlur = 24;
           ctx.shadowOffsetY = 8;
@@ -603,8 +605,10 @@ export function renderTimelineFrame(
           ctx.shadowColor = 'transparent';
         }
 
-        roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);
-        ctx.clip();
+        if (!isTransparentGraphic) {
+          roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);
+          ctx.clip();
+        }
         drawAssetFrame(
           ctx,
           ovAsset,
@@ -613,11 +617,11 @@ export function renderTimelineFrame(
           baseBox.h,
           isPlaying,
           1,
-          { fillMode: 'fill', focusX: 0, focusY: 0 },
+          { fillMode: isTransparentGraphic ? 'fit' : 'fill', focusX: 0, focusY: 0 },
           true
         );
 
-        if (layout !== 'fullscreen') {
+        if (layout !== 'fullscreen' && !isTransparentGraphic) {
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
           ctx.lineWidth = Math.max(1.5, Math.round(Math.min(w, h) / 480));
           roundRectPath(ctx, 0, 0, baseBox.w, baseBox.h, radius);

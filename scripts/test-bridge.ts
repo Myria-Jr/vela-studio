@@ -12,6 +12,13 @@ import {
   STUDIO_MODELS,
 } from '../src/billing/plans.ts';
 import {
+  classifiedSegmentsToCutPlan,
+  formatSegmentsForVelaV5,
+  isRetakeSegment,
+  summarizeCounts,
+  type VelaClassifiedSegment,
+} from '../lib/velaOnnxEngine.ts';
+import {
   computeCutPlanStats,
   extractJsonObject,
   parseTimeValue,
@@ -42,7 +49,9 @@ async function main() {
   assert.equal(PLANS.free.status, 'active');
   assert.equal(PLANS.pro_waitlist.monthlyEur, null);
   assert.equal(PLANS.pro_waitlist.status, 'planned');
-  assert.equal(STUDIO_MODELS.length, 3);
+  assert.equal(STUDIO_MODELS.length, 4);
+  assert.equal(STUDIO_MODELS[0].id, 'vela-v5-onnx');
+  assert.equal(canUseModel('free', 'vela-v5-onnx'), true);
   assert.equal(canUseModel('free', 'groq-cloud'), true);
   assert.equal(canUseModel('free', 'gemini-byok'), true);
   assert.equal(canUseModel('free', 'local-dsp'), true);
@@ -371,7 +380,95 @@ async function main() {
   );
   assert.ok(localV3Plan.keepSegments.some((s) => s.speed === 2), 'Local engine must apply 2x speed slice');
 
-  console.log('[test-bridge] PASS — Modular lib/ai-engine.ts, Honest 2-Plan system, Zero fake captions, DSP & FFmpeg 1080p verified.');
+  // 8) myriaaa/vela-ai-v5 training-exact formatter, RETAKE detection & 6-command FFmpeg compilation
+  assert.equal(
+    isRetakeSegment('Hallo Leute heute testen wir', 'Hallo Leute heute bauen wir etwas'),
+    true,
+    '3/4 matching opening words (>=50%) must set RETAKE:ja'
+  );
+  assert.equal(
+    isRetakeSegment('Das ist ein ganz neuer Satz', 'Komplett anderes Thema jetzt'),
+    false,
+    'Unrelated next segment must set RETAKE:nein'
+  );
+
+  const formatted = formatSegmentsForVelaV5([
+    { start: 0.4, end: 1.9, text: 'Also wir starten jetzt', words: [{ w: 'Also', start: 0.4, end: 0.7 }, { w: 'wir', start: 0.7, end: 1.0 }, { w: 'starten', start: 1.0, end: 1.5 }, { w: 'jetzt', start: 1.5, end: 1.9 }] },
+    { start: 2.5, end: 4.5, text: 'Also wir starten direkt rein' },
+    { start: 4.8, end: 6.8, text: 'Hier kommt ein 1.15x Zoom Effekt' },
+    { start: 7.0, end: 9.0, text: 'Wichtiger Punkt im Banner' },
+    { start: 9.1, end: 11.1, text: 'Schneller Teil mit doppeltem Tempo' },
+    { start: 11.4, end: 13.4, text: 'Passendes B-Roll Kamerabild dazu' },
+  ]);
+  assert.equal(formatted[0].modelInput, '[PAUSE:0.4s | DAUER:1.5s | WPS:2.7 | RETAKE:ja] Also wir starten jetzt');
+  assert.equal(formatted[1].modelInput, '[PAUSE:0.6s | DAUER:2.0s | WPS:2.5 | RETAKE:nein] Also wir starten direkt rein');
+
+  const syntheticClassified: VelaClassifiedSegment[] = [
+    { ...formatted[0], label: 'CUT', confidence: 0.96, scores: [] },
+    { ...formatted[1], label: 'KEEP', confidence: 0.91, scores: [] },
+    { ...formatted[2], label: 'ZOOM', confidence: 0.89, scores: [] },
+    { ...formatted[3], label: 'OVERLAY', confidence: 0.88, scores: [], overlayBannerText: 'Wichtiger Punkt' },
+    { ...formatted[4], label: 'SPEED_2X', confidence: 0.93, scores: [] },
+    { ...formatted[5], label: 'BROLL', confidence: 0.90, scores: [], brollPrompt: 'camera lens studio' },
+  ];
+
+  const counts = summarizeCounts(syntheticClassified);
+  assert.deepEqual(counts, { CUT: 1, KEEP: 1, ZOOM: 1, OVERLAY: 1, SPEED_2X: 1, BROLL: 1 });
+
+  const velaAssets: MediaAsset[] = [
+    { ...assets[0], duration: 15 },
+    assets[1],
+    { ...assets[1], id: 'img-banner', name: 'banner.png', width: 1200, height: 176 },
+    { ...assets[1], id: 'img-badge', name: 'badge-2x.png', width: 300, height: 104 },
+    { ...assets[1], id: 'img-broll', name: 'broll.jpg', width: 1024, height: 576 },
+  ];
+  const velaRefs: BridgeAssetRef[] = [
+    { ref: 'main_video', assetId: 'vid-1', role: 'main', kind: 'video', name: 'raw.mp4', duration: 15 },
+    { ref: 'vela_badge_2x', assetId: 'img-badge', role: 'overlay', kind: 'image', name: 'badge-2x.png', duration: 15 },
+    { ref: 'vela_banner_3', assetId: 'img-banner', role: 'overlay', kind: 'image', name: 'banner.png', duration: 2 },
+    { ref: 'vela_broll_5', assetId: 'img-broll', role: 'overlay', kind: 'image', name: 'broll.jpg', duration: 2 },
+  ];
+
+  const velaPlan = classifiedSegmentsToCutPlan(
+    syntheticClassified,
+    { duration: 15, speechSegments: [], refs: velaRefs },
+    '',
+    {
+      speedBadgeRef: 'vela_badge_2x',
+      overlayBannerRefByIndex: new Map([[3, 'vela_banner_3']]),
+      brollRefByIndex: new Map([[5, 'vela_broll_5']]),
+    }
+  );
+  assert.equal(velaPlan.keepSegments.length, 5, 'CUT segment must be removed leaving 5 kept segments');
+  assert.equal(velaPlan.zooms[0]?.scale, 1.15);
+  assert.equal(velaPlan.overlays.length, 3, 'SPEED_2X badge + OVERLAY banner + BROLL fullscreen');
+
+  const { tracks: velaTracks } = cutPlanToTracks({
+    plan: velaPlan,
+    prevTracks: emptyTracks,
+    assets: velaAssets,
+    mainAssetId: 'vid-1',
+    refs: velaRefs,
+  });
+
+  const velaJob = compileTimelineToFfmpeg(velaTracks, velaAssets, {
+    aspectRatio: '16:9',
+    resolution: '1080p',
+    fps: 30,
+    voiceClarity: true,
+    autoDucking: false,
+  });
+
+  assert.ok(
+    velaJob.filterComplex.includes('crop=trunc(iw/1.15/2)*2:trunc(ih/1.15/2)*2,scale=1920:1080'),
+    'ZOOM must compile 1.15x jump-zoom crop+scale'
+  );
+  assert.ok(velaJob.filterComplex.includes('setpts=0.5*(PTS-STARTPTS)'), 'SPEED_2X must setpts=0.5*(PTS-STARTPTS)');
+  assert.ok(velaJob.filterComplex.includes('atempo=2.0'), 'SPEED_2X audio must use atempo=2.0');
+  assert.ok(velaJob.filterComplex.includes('overlay='), 'Badge/Banner/B-Roll overlays must be composited');
+  assert.ok(velaJob.filterComplex.includes('ass=subs.ass:fontsdir=fonts'), 'ASS subtitles with bundled fonts must be burned in');
+
+  console.log('[test-bridge] PASS — Modular lib/ai-engine.ts, myriaaa/vela-ai-v5 formatter + all 6 FFmpeg commands verified.');
 }
 
 main();
