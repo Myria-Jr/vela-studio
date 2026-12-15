@@ -12,9 +12,10 @@ const GRID_SIZE = 44;
 
 /**
  * Interactive Vela split-triangle prism:
- * - Left wing features an authentic 2D shallow-water heightfield simulation clipped strictly
- *   to the Liquid Glass blade. Pointer movement swirls real ripples and optical caustics across it.
- * - Right wing remains a crisp solid geometric wedge (pure white in stealth mode, refracted prism gradient when active).
+ * - Left wing stays completely mirror-still until the user's pointer enters or moves across it.
+ * - Pointer movement excites a real 2D shallow-water heightfield simulation clipped strictly
+ *   to the Liquid Glass blade, then settles back cleanly to still glass once ripples decay.
+ * - Right wing remains a crisp solid geometric wedge (pure white in stealth mode, refracted spectrum when active).
  */
 export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
   activated,
@@ -22,20 +23,19 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const wakeRef = useRef<(() => void) | null>(null);
   const simRef = useRef<{
     curr: Float32Array;
     prev: Float32Array;
     lastPx: number;
     lastPy: number;
     hasPointer: boolean;
-    lastAmbientAt: number;
   }>({
     curr: new Float32Array(GRID_SIZE * GRID_SIZE),
     prev: new Float32Array(GRID_SIZE * GRID_SIZE),
     lastPx: 0.35,
     lastPy: 0.45,
     hasPointer: false,
-    lastAmbientAt: 0,
   });
 
   const injectSplash = (nx: number, ny: number, strength: number, radius = 2.6) => {
@@ -56,6 +56,7 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
         }
       }
     }
+    wakeRef.current?.();
   };
 
   useEffect(() => {
@@ -75,10 +76,8 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
     const imgData = offCtx.createImageData(GRID_SIZE, GRID_SIZE);
     const bladeClip = typeof Path2D !== 'undefined' ? new Path2D(LEFT_BLADE_PATH) : null;
 
-    // Seed an initial soft ripple on mount
-    injectSplash(0.32, 0.38, 120, 3.0);
-
     let rafId = 0;
+    let running = false;
     let isInViewport = true;
 
     const observer =
@@ -86,24 +85,18 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
         ? new IntersectionObserver(
             (entries) => {
               isInViewport = entries[0]?.isIntersecting ?? true;
+              if (isInViewport && !running) wake();
             },
             { threshold: 0.05 }
           )
         : null;
     observer?.observe(container);
 
-    const stepSimulation = (now: number) => {
+    const drawFrame = (): number => {
       const sim = simRef.current;
-      // Gentle periodic liquid breathing when untouched
-      if (now - sim.lastAmbientAt > 1350) {
-        sim.lastAmbientAt = now;
-        const rx = 0.24 + ((Math.sin(now * 0.0017) + 1) * 0.14);
-        const ry = 0.28 + ((Math.cos(now * 0.0013) + 1) * 0.22);
-        injectSplash(rx, ry, activated ? 82 : 52, 2.5);
-      }
-
       const { curr, prev } = sim;
-      const damping = 0.964;
+      const damping = 0.955;
+      let maxEnergy = 0;
 
       for (let y = 1; y < GRID_SIZE - 1; y++) {
         const row = y * GRID_SIZE;
@@ -112,29 +105,40 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
           const laplacian =
             (curr[idx - 1] + curr[idx + 1] + curr[idx - GRID_SIZE] + curr[idx + GRID_SIZE]) * 0.5 -
             prev[idx];
-          prev[idx] = laplacian * damping;
+          const nextVal = laplacian * damping;
+          prev[idx] = nextVal;
+          const absVal = Math.abs(nextVal);
+          if (absVal > maxEnergy) maxEnergy = absVal;
         }
       }
 
-      // Swap wave buffers
       sim.curr = prev;
       sim.prev = curr;
 
-      // Render normal-mapped Liquid Glass caustics into offscreen wave buffer
+      // Once settled below visibility threshold, snap completely still
+      if (maxEnergy < 0.04) {
+        sim.curr.fill(0);
+        sim.prev.fill(0);
+        maxEnergy = 0;
+      }
+
       const data = imgData.data;
       const wCurr = sim.curr;
-      for (let y = 1; y < GRID_SIZE - 1; y++) {
+      for (let y = 0; y < GRID_SIZE; y++) {
         const row = y * GRID_SIZE;
-        for (let x = 1; x < GRID_SIZE - 1; x++) {
+        for (let x = 0; x < GRID_SIZE; x++) {
           const idx = row + x;
-          const dx = wCurr[idx + 1] - wCurr[idx - 1];
-          const dy = wCurr[idx + GRID_SIZE] - wCurr[idx - GRID_SIZE];
-          const light = Math.max(-1, Math.min(1, (dx * 0.72 + dy * 0.92) * 0.032));
-          const mag = Math.min(1, Math.hypot(dx, dy) * 0.025);
+          let light = 0;
+          let mag = 0;
+          if (x > 0 && x < GRID_SIZE - 1 && y > 0 && y < GRID_SIZE - 1) {
+            const dx = wCurr[idx + 1] - wCurr[idx - 1];
+            const dy = wCurr[idx + GRID_SIZE] - wCurr[idx - GRID_SIZE];
+            light = Math.max(-1, Math.min(1, (dx * 0.72 + dy * 0.92) * 0.032));
+            mag = Math.min(1, Math.hypot(dx, dy) * 0.025);
+          }
 
           const p = idx * 4;
           if (activated) {
-            // Refracted Vercel x Stripe liquid glass tint inside left blade
             const u = x / GRID_SIZE;
             const v = y / GRID_SIZE;
             const baseR = 14 + u * 54 + (light > 0 ? light * 195 : 0);
@@ -145,7 +149,6 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
             data[p + 2] = Math.max(0, Math.min(255, baseB));
             data[p + 3] = 248;
           } else {
-            // Smoked obsidian liquid glass with silver-chrome water highlights
             const shade = 20 + light * 148 + mag * 34;
             data[p] = Math.max(10, Math.min(255, shade - 1));
             data[p + 1] = Math.max(11, Math.min(255, shade + 1));
@@ -157,7 +160,6 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
 
       offCtx.putImageData(imgData, 0, 0);
 
-      // Composite smoothly inside the SVG viewBox coordinate space (100x100 scaled 2x for sharpness)
       const cw = canvas.width;
       const ch = canvas.height;
       ctx.clearRect(0, 0, cw, ch);
@@ -171,7 +173,6 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(offscreen, 10, 18, 60, 68);
 
-      // Subtle glossy liquid-glass diagonal reflection overlay
       const gloss = ctx.createLinearGradient(15, 22, 62, 82);
       gloss.addColorStop(0, 'rgba(255, 255, 255, 0.22)');
       gloss.addColorStop(0.35, 'rgba(255, 255, 255, 0.04)');
@@ -180,18 +181,36 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
       ctx.fillRect(0, 0, 100, 100);
 
       ctx.restore();
+      return maxEnergy;
     };
 
-    const tick = (now: number) => {
-      if (isInViewport && !document.hidden) {
-        stepSimulation(now);
+    const tick = () => {
+      if (!isInViewport || document.hidden) {
+        running = false;
+        return;
       }
+      const remaining = drawFrame();
+      if (remaining > 0) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        running = false;
+      }
+    };
+
+    const wake = () => {
+      if (running || !isInViewport || document.hidden) return;
+      running = true;
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    wakeRef.current = wake;
+
+    // Render initial crystal-still Liquid Glass frame immediately (zero ambient splashes)
+    drawFrame();
 
     return () => {
+      wakeRef.current = null;
+      running = false;
       cancelAnimationFrame(rafId);
       observer?.disconnect();
     };
@@ -209,13 +228,12 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
     sim.lastPy = ny;
     sim.hasPointer = true;
 
-    // Normalize relative to the left blade bounding box [12..65, 20..85] inside the 0..100 SVG
     const lx = (nx * 100 - 10) / 60;
     const ly = (ny * 100 - 18) / 68;
     const clampedX = Math.max(0.08, Math.min(0.92, lx));
     const clampedY = Math.max(0.08, Math.min(0.92, ly));
 
-    const energy = Math.max(70, Math.min(185, 68 + speed * 2200));
+    const energy = Math.max(72, Math.min(185, 68 + speed * 2200));
     injectSplash(clampedX, clampedY, energy, 2.7);
   };
 
@@ -224,9 +242,12 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
       ref={containerRef}
       onPointerEnter={handlePointerInteract}
       onPointerMove={handlePointerInteract}
+      onPointerLeave={() => {
+        simRef.current.hasPointer = false;
+      }}
       onPointerDown={(e) => {
         handlePointerInteract(e);
-        injectSplash(0.36, 0.48, 220, 3.2);
+        injectSplash(0.36, 0.48, 210, 3.2);
       }}
       className={`relative select-none ${sizeClass}`}
     >
@@ -261,7 +282,6 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
           </linearGradient>
         </defs>
 
-        {/* Left Liquid Glass specular rim (drawn over the dynamic water canvas) */}
         <path
           d={LEFT_BLADE_PATH}
           fill="transparent"
@@ -270,7 +290,6 @@ export const LiquidVelaPrism: React.FC<LiquidVelaPrismProps> = ({
           strokeLinejoin="round"
         />
 
-        {/* Right solid precision wedge (stays crisp white or spectrum when activated) */}
         <path
           d={RIGHT_WEDGE_PATH}
           fill={activated ? 'url(#velaPrismBeamRight)' : '#F5F5F5'}

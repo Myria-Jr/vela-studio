@@ -23,7 +23,6 @@ const RATIOS: AspectRatio[] = ['9:16', '16:9', '1:1', '4:5'];
 export const StudioHeader: React.FC = () => {
   const { t } = useI18n();
   const projectName = useEditorStore((s) => s.projectName);
-  const currentPlan = useEditorStore((s) => s.currentPlan);
   const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
   const setProjectName = useEditorStore((s) => s.setProjectName);
   const aspectRatio = useEditorStore((s) => s.aspectRatio);
@@ -32,7 +31,7 @@ export const StudioHeader: React.FC = () => {
   const future = useEditorStore((s) => s.future);
   const undo = useEditorStore((s) => s.undo);
   const redo = useEditorStore((s) => s.redo);
-  const geminiConfig = useEditorStore((s) => s.geminiConfig);
+  const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
   const saveStatus = useEditorStore((s) => s.saveStatus);
   const renderJob = useEditorStore((s) => s.renderJob);
   const isManualTimelineOpen = useEditorStore((s) => s.isManualTimelineOpen);
@@ -158,10 +157,10 @@ export const StudioHeader: React.FC = () => {
         <div className="flex items-center justify-end gap-1.5 shrink-0">
           <button
             onClick={() => setPricingModalOpen(true)}
-            title="Plan & Models"
+            title="Open Beta Status"
             className="hidden lg:inline-flex vercel-btn-secondary rounded-[8px] px-2.5 h-9 items-center font-mono text-[10.5px] uppercase tracking-wider text-white whitespace-nowrap shrink-0"
           >
-            {currentPlan}
+            Open Beta
           </button>
 
           <LanguageToggle className="hidden sm:inline-flex" />
@@ -213,11 +212,15 @@ export const StudioHeader: React.FC = () => {
           >
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
-                geminiConfig.connected ? 'bg-emerald-400' : 'bg-white/60'
+                selectedEngineModel !== 'local-dsp' ? 'bg-emerald-400' : 'bg-white/60'
               }`}
             />
             <span className="hidden xl:inline">
-              {geminiConfig.connected ? 'Cloud' : 'Drift 1.0'}
+              {selectedEngineModel === 'groq-cloud'
+                ? 'Groq'
+                : selectedEngineModel === 'gemini-byok'
+                ? 'Gemini'
+                : 'Lokal DSP'}
             </span>
             <Settings className="w-3.5 h-3.5 xl:hidden" />
           </button>

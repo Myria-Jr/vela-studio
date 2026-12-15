@@ -26,7 +26,6 @@ export const AuthView: React.FC = () => {
   const verifyEmailWithCode = useEditorStore((s) => s.verifyEmailWithCode);
   const resendVerificationEmail = useEditorStore((s) => s.resendVerificationEmail);
   const signInWithEmail = useEditorStore((s) => s.signInWithEmail);
-  const signInWithGoogle = useEditorStore((s) => s.signInWithGoogle);
   const tryDemoInstantly = useEditorStore((s) => s.tryDemoInstantly);
 
   const [name, setName] = useState('');
@@ -34,9 +33,6 @@ export const AuthView: React.FC = () => {
   const [password, setPassword] = useState('');
   const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
   const [loading, setLoading] = useState(false);
-  const [googlePromptOpen, setGooglePromptOpen] = useState(false);
-  const [googleName, setGoogleName] = useState('Creator Account');
-  const [googleEmail, setGoogleEmail] = useState('creator@gmail.com');
   const [error, setError] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
@@ -67,28 +63,7 @@ export const AuthView: React.FC = () => {
     }
   };
 
-  const handleGoogleComplete = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      await signInWithGoogle({ name: googleName, email: googleEmail });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : isDe
-          ? 'Google-Anmeldung fehlgeschlagen.'
-          : 'Google Sign-In failed.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const code = otpDigits.join('');
+  const submitOtpCode = async (code: string) => {
     if (code.length < 6) {
       setError(
         isDe
@@ -112,6 +87,11 @@ export const AuthView: React.FC = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitOtpCode(otpDigits.join(''));
   };
 
   const handleOtpChange = (idx: number, val: string) => {
@@ -140,8 +120,8 @@ export const AuthView: React.FC = () => {
       await resendVerificationEmail();
       setInfoMsg(
         isDe
-          ? 'Ein neuer 6-stelliger Bestätigungscode wurde gesendet.'
-          : 'Sent a fresh 6-digit verification code.'
+          ? 'Ein neuer 6-stelliger Bestätigungscode wurde erzeugt.'
+          : 'Generated a fresh 6-digit verification code.'
       );
     } finally {
       setLoading(false);
@@ -165,7 +145,7 @@ export const AuthView: React.FC = () => {
             onClick={tryDemoInstantly}
             className="text-[12.5px] font-medium text-[#A1A1A1] hover:text-white min-h-[40px] px-2.5 whitespace-nowrap"
           >
-            {isDe ? 'Direkt ins Studio →' : 'Open Studio →'}
+            {isDe ? 'Direkt in den Editor →' : 'Open Editor →'}
           </button>
         </div>
       </div>
@@ -183,16 +163,16 @@ export const AuthView: React.FC = () => {
                 <Mail className="w-5 h-5" />
               </div>
               <h1 className="text-xl font-semibold text-white tracking-[-0.02em]">
-                {isDe ? 'E-Mail bestätigen' : 'Check your inbox'}
+                {isDe ? 'E-Mail bestätigen' : 'Verify email'}
               </h1>
               <p className="text-[13px] text-[#888888] leading-relaxed">
                 {pendingVerification.delivered
                   ? isDe
-                    ? `Wir haben deinen 6-stelligen Code über ${pendingVerification.provider?.toUpperCase()} gesendet an:`
-                    : `We sent your 6-digit code via ${pendingVerification.provider?.toUpperCase()} to:`
+                    ? `6-stelliger Code über ${pendingVerification.provider?.toUpperCase()} gesendet an:`
+                    : `6-digit code sent via ${pendingVerification.provider?.toUpperCase()} to:`
                   : isDe
                   ? 'Gib den 6-stelligen Bestätigungscode ein für:'
-                  : 'Enter the 6-digit verification code for:'}{' '}
+                  : 'Enter the 6-digit confirmation code for:'}{' '}
                 <span className="text-white font-medium">{pendingVerification.email}</span>
               </p>
             </div>
@@ -202,35 +182,34 @@ export const AuthView: React.FC = () => {
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>
                   {isDe
-                    ? 'E-Mail zugestellt. Prüfe Posteingang oder Spam-Ordner.'
+                    ? 'E-Mail zugestellt. Prüfe deinen Posteingang oder Spam-Ordner.'
                     : 'Verification email delivered. Check inbox or spam folder.'}
                 </span>
               </div>
             ) : (
-              <div className="space-y-2">
-                <div className="rounded-[10px] bg-white/[0.04] border border-white/[0.14] px-3.5 py-2.5 flex items-center justify-between gap-2 text-[12px]">
-                  <div className="flex items-center gap-2 text-[#A1A1A1] min-w-0">
-                    <ShieldCheck className="w-4 h-4 shrink-0 text-white" />
-                    <span className="truncate">
-                      {isDe ? 'Test-Code (E-Mail-Provider noch nicht gesetzt):' : 'Test code (email provider not set yet):'}
-                    </span>
-                  </div>
-                  {pendingVerification.code && (
-                    <button
-                      type="button"
-                      onClick={() => setOtpDigits(pendingVerification.code.split(''))}
-                      className="font-mono font-semibold text-[13px] tracking-widest bg-white/10 hover:bg-white/20 text-white px-2.5 py-1 rounded-[7px] transition shrink-0"
-                      title={isDe ? 'Klicken zum Ausfüllen' : 'Click to autofill'}
-                    >
-                      {pendingVerification.code}
-                    </button>
-                  )}
+              <div className="rounded-[10px] bg-white/[0.04] border border-white/[0.14] p-3 space-y-2 text-[12px]">
+                <div className="flex items-center gap-2 text-[#A1A1A1]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-white" />
+                  <span>
+                    {isDe
+                      ? 'Lokaler Beta-Bestätigungscode (kein Mail-Server konfiguriert):'
+                      : 'Local Beta confirmation code (no SMTP provider configured):'}
+                  </span>
                 </div>
-                <p className="font-mono text-[10.5px] text-[#666666] leading-relaxed">
-                  {isDe
-                    ? 'Für echten kostenlosen Mail-Versand in Vercel → Environment Variables: BREVO_API_KEY (300/Tag gratis) oder RESEND_API_KEY setzen.'
-                    : 'For live inbox delivery add free BREVO_API_KEY (300/day free) or RESEND_API_KEY in Vercel → Environment Variables.'}
-                </p>
+                {pendingVerification.code && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOtpDigits(pendingVerification.code.split(''));
+                      void submitOtpCode(pendingVerification.code);
+                    }}
+                    className="w-full h-9 rounded-[8px] bg-white/[0.10] hover:bg-white/[0.18] font-mono font-semibold text-[12.5px] text-white transition"
+                  >
+                    {isDe
+                      ? `Code [${pendingVerification.code}] übernehmen & bestätigen`
+                      : `Use code [${pendingVerification.code}] & confirm`}
+                  </button>
+                )}
               </div>
             )}
 
@@ -241,6 +220,7 @@ export const AuthView: React.FC = () => {
                   ref={(el) => (otpRefs.current[idx] = el)}
                   type="text"
                   inputMode="numeric"
+                  autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                   maxLength={1}
                   value={d}
                   onPaste={idx === 0 ? handleOtpPaste : undefined}
@@ -286,7 +266,7 @@ export const AuthView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 text-[#EDEDED] hover:text-white min-h-[38px]"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{isDe ? 'Code erneut senden' : 'Resend Code'}</span>
+                <span>{isDe ? 'Code neu generieren' : 'Regenerate Code'}</span>
               </button>
               <button
                 type="button"
@@ -294,63 +274,6 @@ export const AuthView: React.FC = () => {
                 className="hover:text-white min-h-[38px]"
               >
                 {isDe ? 'E-Mail ändern' : 'Change email'}
-              </button>
-            </div>
-          </form>
-        ) : googlePromptOpen ? (
-          <form onSubmit={handleGoogleComplete} className="space-y-4">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-[10px] bg-white/[0.06] border border-white/[0.14] flex items-center justify-center text-white">
-                <GoogleMarkIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-[16px] font-semibold text-white">
-                  {isDe ? 'Mit Google fortfahren' : 'Continue with Google'}
-                </h1>
-                <p className="text-[11.5px] text-[#888888]">
-                  {isDe ? 'Synchronisiert Projekte & gespeicherte Stile' : 'Syncs your projects & saved styles'}
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="space-y-1">
-                <label className="text-[12px] text-[#A1A1A1]">{isDe ? 'Kontoname' : 'Account Name'}</label>
-                <input
-                  type="text"
-                  required
-                  value={googleName}
-                  onChange={(e) => setGoogleName(e.target.value)}
-                  className="w-full min-h-[42px] rounded-[10px] bg-black border border-white/[0.14] focus:border-white/50 px-3.5 text-[13.5px] text-white outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-[12px] text-[#A1A1A1]">{isDe ? 'Google E-Mail' : 'Google Email'}</label>
-                <input
-                  type="email"
-                  required
-                  value={googleEmail}
-                  onChange={(e) => setGoogleEmail(e.target.value)}
-                  className="w-full min-h-[42px] rounded-[10px] bg-black border border-white/[0.14] focus:border-white/50 px-3.5 text-[13.5px] text-white outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setGooglePromptOpen(false)}
-                className="vercel-btn-secondary rounded-full px-4 min-h-[42px] text-[13px] text-[#EDEDED]"
-              >
-                {isDe ? 'Zurück' : 'Back'}
-              </button>
-              <button
-                type="submit"
-                disabled={loading}
-                className="flex-1 min-h-[42px] rounded-full studio-btn-primary text-[13.5px] font-semibold flex items-center justify-center gap-2"
-              >
-                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>{isDe ? 'Anmelden & Öffnen' : 'Sign In & Open'}</span>
               </button>
             </div>
           </form>
@@ -371,23 +294,35 @@ export const AuthView: React.FC = () => {
               </h1>
               <p className="text-[12.5px] text-[#888888]">
                 {isDe
-                  ? 'Speichere deine Projekte, Referenz-Stile & Schnittpläne dauerhaft.'
-                  : 'Sync saved creator styles, timelines, and media libraries.'}
+                  ? 'Speichert Projekte & Einstellungen lokal und optional als Backup.'
+                  : 'Saves your projects & preferences locally with optional cloud backup.'}
               </p>
             </div>
 
+            {/* Honest disabled Google Login placeholder — never a fake manual Google prompt */}
             <button
               type="button"
-              onClick={() => setGooglePromptOpen(true)}
-              className="w-full min-h-[44px] rounded-full vercel-btn-secondary text-[#EDEDED] text-[13px] font-medium flex items-center justify-center gap-2.5 transition"
+              disabled
+              aria-disabled="true"
+              title={
+                isDe
+                  ? 'Google OAuth befindet sich in Vorbereitung und ist in der Open Beta noch nicht aktiv.'
+                  : 'Google OAuth is not yet enabled in Open Beta.'
+              }
+              className="w-full min-h-[44px] rounded-full bg-[#060607] border border-white/[0.10] text-[#666666] text-[13px] font-medium flex items-center justify-between px-4 cursor-not-allowed opacity-75"
             >
-              <GoogleMarkIcon className="w-4 h-4 shrink-0" />
-              <span>{isDe ? 'Mit Google fortfahren' : 'Continue with Google'}</span>
+              <span className="inline-flex items-center gap-2.5">
+                <GoogleMarkIcon className="w-4 h-4 shrink-0 opacity-60" />
+                <span>{isDe ? 'Mit Google fortfahren' : 'Continue with Google'}</span>
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border border-white/[0.12] text-[#888888]">
+                {isDe ? 'Bald verfügbar' : 'Coming soon'}
+              </span>
             </button>
 
             <div className="flex items-center gap-3 text-[11px] font-mono uppercase tracking-widest text-[#666666]">
               <div className="flex-1 h-px bg-white/[0.08]" />
-              <span>{isDe ? 'oder E-Mail' : 'or email'}</span>
+              <span>{isDe ? 'E-Mail Konto' : 'Email Account'}</span>
               <div className="flex-1 h-px bg-white/[0.08]" />
             </div>
 
@@ -427,7 +362,7 @@ export const AuthView: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Alex Rivera"
+                    placeholder="Alex"
                     className="w-full min-h-[44px] rounded-[10px] bg-black border border-white/[0.14] focus:border-white/50 px-3.5 text-[13.5px] text-white outline-none"
                   />
                 </div>
@@ -459,8 +394,20 @@ export const AuthView: React.FC = () => {
               </div>
 
               {error && (
-                <div className="rounded-[9px] bg-rose-500/15 border border-rose-400/35 px-3 py-2 text-[12px] text-rose-200">
-                  {error}
+                <div className="rounded-[9px] bg-rose-500/15 border border-rose-400/35 px-3 py-2 text-[12px] text-rose-200 space-y-1.5">
+                  <div>{error}</div>
+                  {authMode === 'signin' && /kein konto|no account|registrieren|create an account/i.test(error) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        setError(null);
+                      }}
+                      className="text-[11.5px] font-semibold text-white underline underline-offset-4"
+                    >
+                      {isDe ? 'Jetzt direkt mit dieser E-Mail registrieren →' : 'Create account with this email →'}
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -473,8 +420,8 @@ export const AuthView: React.FC = () => {
                 <span>
                   {authMode === 'signup'
                     ? isDe
-                      ? 'Konto erstellen & Code senden'
-                      : 'Create Account & Send Code'
+                      ? 'Konto erstellen & Code anfordern'
+                      : 'Create Account & Request Code'
                     : isDe
                     ? 'Anmelden'
                     : 'Sign In'}
@@ -487,14 +434,14 @@ export const AuthView: React.FC = () => {
               onClick={tryDemoInstantly}
               className="w-full min-h-[40px] rounded-full vercel-btn-secondary text-[12.5px] font-medium text-[#A1A1A1] hover:text-white transition"
             >
-              {isDe ? 'Ohne Konto im Studio testen' : 'Continue as Guest / Try Demo'}
+              {isDe ? 'Ohne Konto im Editor testen' : 'Continue without account'}
             </button>
           </div>
         )}
       </motion.div>
 
       <div className="text-center font-mono text-[10.5px] text-[#666666]">
-        Vela Studio · {isDe ? 'Lokale IndexedDB-Bibliothek & E-Mail-Verifizierung' : 'Local IndexedDB library & email verification'}
+        Vela Studio · {isDe ? 'Lokale IndexedDB-Bibliothek · Open Beta' : 'Local IndexedDB library · Open Beta'}
       </div>
     </div>
   );

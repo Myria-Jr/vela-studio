@@ -9,12 +9,12 @@ function readEnv(key: string, fallback: string): string {
 }
 
 export const LEGAL_OPERATOR = {
-  brandName: 'Vela Studio',
-  legalName: readEnv('VITE_LEGAL_NAME', 'Finley Greibich / Vela Studio (Einzelunternehmen)'),
-  address: readEnv('VITE_LEGAL_ADDRESS', 'Musterstraße 12 · 10115 Berlin · Deutschland'),
+  brandName: 'Vela Studio (Open Beta)',
+  legalName: readEnv('VITE_LEGAL_NAME', 'Vela Studio Open-Beta-Projekt (Angaben vor Produktivbetrieb über VITE_LEGAL_NAME setzen)'),
+  address: readEnv('VITE_LEGAL_ADDRESS', 'Betreiberadresse vor kommerziellem Start via VITE_LEGAL_ADDRESS hinterlegen'),
   email: readEnv('VITE_LEGAL_EMAIL', 'kontakt@vela.studio'),
   phone: readEnv('VITE_LEGAL_PHONE', 'Support über E-Mail / Website'),
-  vatId: readEnv('VITE_LEGAL_VAT_ID', 'Kleinunternehmerregelung / USt-IdNr. auf Anfrage'),
-  hosting: 'Vercel Inc. (San Francisco, CA, USA · EU-US DPF)',
-  payments: 'Stripe Payments Europe, Ltd. (Dublin, Irland)',
+  vatId: readEnv('VITE_LEGAL_VAT_ID', 'Keine kostenpflichtigen Tarife aktiv (Open Beta)'),
+  hosting: 'Vercel Inc. (Hosting & optionale API-Endpunkte)',
+  payments: 'Derzeit keine Zahlungsabwicklung aktiv (Open Beta kostenlos)',
 };

@@ -20,6 +20,8 @@ interface MediaSheetProps {
 export const MediaSheet: React.FC<MediaSheetProps> = ({ onClose }) => {
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
   const uploadFiles = useEditorStore((s) => s.uploadFiles);
+  const mediaUploadError = useEditorStore((s) => s.mediaUploadError);
+  const clearMediaUploadError = useEditorStore((s) => s.clearMediaUploadError);
   const deleteMediaAsset = useEditorStore((s) => s.deleteMediaAsset);
   const setPrimaryRawVideo = useEditorStore((s) => s.setPrimaryRawVideo);
   const addAssetToTimeline = useEditorStore((s) => s.addAssetToTimeline);
@@ -114,6 +116,19 @@ export const MediaSheet: React.FC<MediaSheetProps> = ({ onClose }) => {
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-6">
+          {mediaUploadError && (
+            <div className="rounded-[10px] bg-rose-500/15 border border-rose-400/35 px-3.5 py-2.5 text-[12px] text-rose-200 flex items-center justify-between gap-2">
+              <span>{mediaUploadError}</span>
+              <button
+                type="button"
+                onClick={clearMediaUploadError}
+                className="text-rose-200 hover:text-white shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {/* Videos */}
           <div className="space-y-2.5">
             <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#888888]">

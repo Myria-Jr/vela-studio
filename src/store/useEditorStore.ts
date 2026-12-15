@@ -1,9 +1,8 @@
 import { create } from 'zustand';
 import {
-  BillingInterval,
   canExportSpec,
-  canUseModel,
-  PLANS,
+  normalizeEngineModel,
+  normalizePlanTier,
   PlanTier,
   StudioEngineModelId,
 } from '../billing/plans';
@@ -21,7 +20,13 @@ import {
 } from '../bridge/cutPlan.types';
 import { computeCutPlanStats } from '../bridge/cutPlanSchema';
 import { cutPlanToTracks } from '../bridge/cutPlanToTimeline';
-import { planCutWithBridge } from '../bridge/geminiCutPlanner';
+import {
+  MissingApiKeyError,
+  PipelineStageKey,
+  PipelineStageState,
+  PipelineStageStatus,
+  planCutWithBridge,
+} from '../bridge/geminiCutPlanner';
 import { audioScheduler } from '../engine/audioScheduler';
 import { evictCachedMediaElement } from '../engine/compositor';
 import { createInitialDemoAssets } from '../engine/demoMedia';
@@ -49,6 +54,7 @@ import { getAuthService, updateCloudUserProfile } from '../auth/authService';
 import {
   deleteCloudWorkspace,
   loadCloudWorkspace,
+  resolveApiBase,
   saveCloudWorkspace,
 } from '../services/cloudSyncService';
 import {
@@ -264,11 +270,20 @@ const PREFS_STORAGE_KEY = 'vela_user_prefs_v1';
 const DEFAULT_USER_PREFERENCES: UserPreferences = {
   defaultAspectRatio: '16:9',
   defaultCaptionPreset: 'tiktok-storyteller',
-  defaultModelId: 'vela-core',
+  defaultModelId: 'groq-cloud',
   autoClarity: true,
   autoDucking: true,
   cloudAutoSync: true,
 };
+
+function createInitialPipelineStages(): PipelineStageState[] {
+  return [
+    { key: 'extract', label: 'Audio extrahieren', detail: 'Wartet…', status: 'pending', progressPct: 0 },
+    { key: 'transcribe', label: 'Transkribieren', detail: 'Wartet…', status: 'pending', progressPct: 0 },
+    { key: 'plan', label: 'Schnitte planen', detail: 'Wartet…', status: 'pending', progressPct: 0 },
+    { key: 'render', label: 'Video rendern', detail: 'Bereit für FFmpeg.wasm', status: 'pending', progressPct: 0 },
+  ];
+}
 
 function loadInitialUserPreferences(): UserPreferences {
   try {
@@ -371,22 +386,31 @@ export interface EditorState {
     }
   >;
   renderJob: RenderJobState;
+  pipelineStages: PipelineStageState[];
+  pipelineProgressPct: number;
+  mediaUploadError: string | null;
+  missingKeyPrompt: {
+    message: string;
+    promptText: string;
+    attachments: ChatAttachmentRef[];
+  } | null;
 
   geminiConfig: GeminiConfig;
+  groqServerConfigured: boolean;
 
-  // Subscription, Billing & Selected Cut Model (Free / Pro / Studio via Stripe)
   currentPlan: PlanTier;
-  billingInterval: BillingInterval;
   dailyCutCount: number;
   selectedEngineModel: StudioEngineModelId;
   isPricingModalOpen: boolean;
   isLegalModalOpen: boolean;
 
   setPlanTier: (tier: PlanTier) => void;
-  setBillingInterval: (interval: BillingInterval) => void;
   setSelectedEngineModel: (model: StudioEngineModelId) => boolean;
   setPricingModalOpen: (open: boolean) => void;
   setLegalModalOpen: (open: boolean) => void;
+  clearMediaUploadError: () => void;
+  clearMissingKeyPrompt: () => void;
+  retryLastWithLocalDsp: () => Promise<void>;
 
   // Navigation & Auth Actions
   setRoute: (route: AppRoute) => void;
@@ -594,7 +618,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       role: 'assistant',
       timestamp: 'Ready',
       content:
-        'Hänge Videos, Bilder und Musik direkt in der Studio Console an oder beschreibe den gewünschten Schnitt. Vela analysiert Sprache, Szenen und Beats automatisch, platziert Bildeinblendungen sowie Untertitel und rendert deine MP4 per FFmpeg.',
+        'Lade dein Video (ideal bis ca. 5 Min. / 1080p), Bilder oder Musik in die Studio Konsole. Vela extrahiert die Audiospur, plant Schnitte über lib/ai-engine.ts und exportiert lokal via FFmpeg.wasm.',
     },
   ],
   isAiExecuting: false,
@@ -611,42 +635,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     engine: null,
     message: '',
   },
+  pipelineStages: createInitialPipelineStages(),
+  pipelineProgressPct: 0,
+  mediaUploadError: null,
+  missingKeyPrompt: null,
 
   geminiConfig: {
     apiKey: '',
+    groqApiKey: '',
     model: 'gemini-4-hydrogen',
     connected: false,
   },
+  groqServerConfigured: false,
 
   currentPlan: 'free',
-  billingInterval: 'monthly',
   dailyCutCount: 0,
-  selectedEngineModel: 'vela-core',
+  selectedEngineModel: 'groq-cloud',
   isPricingModalOpen: false,
   isLegalModalOpen: false,
 
   setPlanTier: (currentPlan) => {
-    try {
-      localStorage.setItem('vela_plan_tier_v1', currentPlan);
-    } catch {
-      // Ignore storage errors
-    }
-    set({ currentPlan });
+    set({ currentPlan: normalizePlanTier(currentPlan) });
   },
 
-  setBillingInterval: (billingInterval) => set({ billingInterval }),
+  clearMediaUploadError: () => set({ mediaUploadError: null }),
+  clearMissingKeyPrompt: () => set({ missingKeyPrompt: null }),
+  retryLastWithLocalDsp: async () => {
+    const info = get().missingKeyPrompt;
+    set({
+      selectedEngineModel: 'local-dsp',
+      missingKeyPrompt: null,
+    });
+    if (info) {
+      set((s) => ({
+        chatAttachments: info.attachments.length > 0 ? info.attachments : s.chatAttachments,
+      }));
+      await get().runCutBridge(info.promptText);
+    }
+  },
 
   setSelectedEngineModel: (model) => {
-    const state = get();
-    if (!canUseModel(state.currentPlan, model)) {
-      set({ isPricingModalOpen: true });
-      return false;
-    }
-    set((s) => ({
-      selectedEngineModel: model,
-      geminiConfig:
-        model === 'vela-core' ? s.geminiConfig : { ...s.geminiConfig, model },
-    }));
+    const normalized = normalizeEngineModel(model);
+    set({ selectedEngineModel: normalized, missingKeyPrompt: null });
     return true;
   },
 
@@ -972,7 +1002,6 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       styleVault: s.styleVault,
       preferences: s.userPreferences,
       currentPlan: s.currentPlan,
-      billingInterval: s.billingInterval,
     });
     if (res.ok) {
       set({ cloudSyncStatus: 'synced', lastCloudSyncAt: res.syncedAtMs || Date.now() });
@@ -1013,9 +1042,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       return {
         savedProjects: nextProjects,
         styleVault: nextVault,
-        userPreferences: nextPrefs,
-        currentPlan: cloud.currentPlan || prev.currentPlan,
-        billingInterval: cloud.billingInterval || prev.billingInterval,
+        userPreferences: {
+          ...nextPrefs,
+          defaultModelId: normalizeEngineModel(nextPrefs.defaultModelId),
+        },
+        currentPlan: normalizePlanTier(cloud.currentPlan),
         cloudSyncStatus: 'synced',
         lastCloudSyncAt: cloud.syncedAtMs || Date.now(),
       };
@@ -1046,29 +1077,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   hydrateFromPersistentStorage: async () => {
     try {
       if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        const checkoutStatus = params.get('checkout');
-        const checkoutPlan = params.get('plan');
-        let restoredPlan: PlanTier = 'free';
-        const savedPlan = localStorage.getItem('vela_plan_tier_v1');
-        if (savedPlan === 'free' || savedPlan === 'pro' || savedPlan === 'studio') {
-          restoredPlan = savedPlan;
-        }
-        if (checkoutStatus === 'success' && (checkoutPlan === 'pro' || checkoutPlan === 'studio')) {
-          restoredPlan = checkoutPlan;
-          localStorage.setItem('vela_plan_tier_v1', restoredPlan);
-          window.history.replaceState({}, '', window.location.pathname);
-        }
-        const today = new Date().toISOString().slice(0, 10);
-        const usageRaw = localStorage.getItem('vela_daily_cuts_v1');
-        let dailyCutCount = 0;
-        if (usageRaw) {
-          const parsed = JSON.parse(usageRaw) as { date?: string; count?: number };
-          if (parsed.date === today && typeof parsed.count === 'number') {
-            dailyCutCount = parsed.count;
-          }
-        }
-        set({ currentPlan: restoredPlan, dailyCutCount });
+        set({
+          currentPlan: 'free',
+          selectedEngineModel: normalizeEngineModel(get().userPreferences.defaultModelId),
+        });
+        fetch(`${resolveApiBase()}/api/ai-edit`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { configured?: boolean } | null) => {
+            const configured = Boolean(d?.configured);
+            set((s) => ({
+              groqServerConfigured: configured,
+              selectedEngineModel:
+                configured || s.geminiConfig.groqApiKey
+                  ? 'groq-cloud'
+                  : s.geminiConfig.connected
+                  ? 'gemini-byok'
+                  : 'local-dsp',
+            }));
+          })
+          .catch(() => {
+            set({ groqServerConfigured: false });
+          });
       }
       const [storedProjects, storedStyles, storedMedia] = await Promise.all([
         loadProjectsPersistent(),
@@ -1258,14 +1287,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   },
 
   uploadFiles: async (files) => {
+    set({ mediaUploadError: null });
     const arr = Array.from(files);
     const imported: MediaAsset[] = [];
+    const errors: string[] = [];
     for (const f of arr) {
-      const asset = await importLocalMediaFile(f);
-      imported.push(asset);
-      saveMediaAssetBlob(asset).catch(() => {});
+      try {
+        const asset = await importLocalMediaFile(f);
+        imported.push(asset);
+        saveMediaAssetBlob(asset).catch(() => {});
+      } catch (err) {
+        errors.push(
+          err instanceof Error ? err.message : `Datei "${f.name}" konnte nicht geladen werden.`
+        );
+      }
     }
-    set((s) => ({ mediaAssets: [...imported, ...s.mediaAssets] }));
+    if (imported.length > 0) {
+      set((s) => ({ mediaAssets: [...imported, ...s.mediaAssets] }));
+    }
+    if (errors.length > 0) {
+      set({ mediaUploadError: errors.join(' ') });
+    }
     return imported;
   },
 
@@ -2035,24 +2077,11 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const state = get();
     if (state.isAiExecuting) return;
 
-    const planSpec = PLANS[state.currentPlan];
-    if (state.dailyCutCount >= planSpec.dailyCutLimit) {
-      set({ isPricingModalOpen: true });
-      return;
-    }
-
-    const chosenModel = state.selectedEngineModel;
-    if (!canUseModel(state.currentPlan, chosenModel)) {
-      set({ isPricingModalOpen: true });
-      return;
-    }
-
     const attached = state.chatAttachments.map((c) => ({ ...c }));
     const prompt =
       (rawPrompt || '').trim() ||
-      'Schneide Sprechpausen sauber heraus, blende hochgeladene Bilder an passenden Stellen animiert ein, erzeuge wortgenaue Untertitel und mische Musik leise mit Auto-Ducking unter die Stimme.';
+      'Schneide Sprechpausen sauber heraus, blende hochgeladene Bilder an passenden Stellen animiert ein und mische Musik dezent darunter.';
 
-    // Resolve main video, overlay images/b-roll, and music bed
     const mainRef = attached.find((a) => a.role === 'main');
     const activeMainClipAssetId = state.tracks.find((t) => t.type === 'video-main')?.clips[0]?.assetId;
     const mainAsset =
@@ -2100,24 +2129,45 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       attachments: attached.length > 0 ? attached : undefined,
     };
 
-    const checklist: ExecutionChecklistStep[] = [
-      { id: 'prep', label: 'Mediendateien, Wellenform & Thumbnails vorbereiten', status: 'running' },
-      {
-        id: 'gemini',
-        label: state.geminiConfig.connected
-          ? `Gemini (${state.geminiConfig.model}) analysiert Video, Bilder & Audio`
-          : 'Lokale Sprach-, Pausen- & Overlay-Analyse ausführen',
-        status: 'pending',
-      },
-      { id: 'timeline', label: 'Schnittplan nicht-destruktiv auf Timeline anwenden', status: 'pending' },
-    ];
+    const initStages = createInitialPipelineStages();
+    initStages[0].status = 'running';
+    initStages[0].detail = 'Extrahiere Audiospur & Sprachpegel…';
 
     set((s) => ({
       aiMessages: [...s.aiMessages, userMsg],
       chatAttachments: [],
       isAiExecuting: true,
-      liveChecklist: checklist,
+      missingKeyPrompt: null,
+      pipelineStages: initStages,
+      pipelineProgressPct: 8,
+      liveChecklist: initStages.slice(0, 3).map((st) => ({
+        id: st.key,
+        label: st.label,
+        status: st.status === 'running' ? 'running' : 'pending',
+      })),
     }));
+
+    const updateStage = (
+      key: PipelineStageKey,
+      status: PipelineStageStatus,
+      detail: string,
+      pct: number
+    ) => {
+      set((s) => {
+        const nextStages = s.pipelineStages.map((st) =>
+          st.key === key ? { ...st, status, detail, progressPct: pct } : st
+        );
+        return {
+          pipelineStages: nextStages,
+          pipelineProgressPct: Math.max(s.pipelineProgressPct, pct),
+          liveChecklist: nextStages.slice(0, 3).map((st) => ({
+            id: st.key,
+            label: `${st.label}: ${st.detail}`,
+            status: st.status === 'done' || st.status === 'skipped' ? 'done' : st.status === 'running' ? 'running' : 'pending',
+          })),
+        };
+      });
+    };
 
     try {
       const res = await planCutWithBridge({
@@ -2128,36 +2178,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         previousPlan: state.activeCutPlan,
         geminiConfig: state.geminiConfig,
         selectedModel: state.selectedEngineModel,
-        allowHook: planSpec.allowColdOpenHook,
-        onProgress: (pct, stage) => {
-          set((s) => ({
-            liveChecklist: s.liveChecklist.map((step) => {
-              if (step.id === 'prep') {
-                return { ...step, status: pct >= 35 ? 'done' : 'running' };
-              }
-              if (step.id === 'gemini') {
-                return {
-                  ...step,
-                  label: stage || step.label,
-                  status: pct >= 98 ? 'done' : pct >= 35 ? 'running' : 'pending',
-                };
-              }
-              return step;
-            }),
-          }));
-        },
+        allowHook: true,
+        onStageEvent: updateStage,
       });
-
-      set((s) => ({
-        liveChecklist: s.liveChecklist.map((step) =>
-          step.id === 'timeline' ? { ...step, status: 'running' } : { ...step, status: 'done' }
-        ),
-      }));
 
       const latest = get();
       latest.pushHistory();
 
-      // Materialize AI-generated visuals (Nano Banana 2.1 or editorial canvas card) + Intro card
       const createdAssets: MediaAsset[] = [];
       const augmentedRefs = [...res.refs];
 
@@ -2210,38 +2237,22 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const impact = computeAiImpactStats(mainAsset.duration, nextTracks);
       const firstMain = nextTracks.find((t) => t.type === 'video-main')?.clips[0]?.id || null;
 
+      const doneStages = get().pipelineStages;
       const assistantMsg: AIChatMessage = {
         id: uid('msg'),
         role: 'assistant',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         content: res.plan.summary,
         cutPlanId: planId,
-        checklist: [
-          { id: 'prep', label: 'Mediendateien vorbereitet', status: 'done' },
-          {
-            id: 'gemini',
-            label:
-              res.engine === 'gemini-bridge'
-                ? 'Schnittplan von Gemini validiert'
-                : 'Schnittplan lokal berechnet',
-            status: 'done',
-          },
-          { id: 'timeline', label: 'Spuren, Overlays, Untertitel & Ducking gesetzt', status: 'done' },
-        ],
+        checklist: doneStages.slice(0, 3).map((st) => ({
+          id: st.key,
+          label: `${st.label}: ${st.detail}`,
+          status: 'done',
+        })),
       };
 
-      const nextDaily = state.dailyCutCount + 1;
-      try {
-        localStorage.setItem(
-          'vela_daily_cuts_v1',
-          JSON.stringify({ date: new Date().toISOString().slice(0, 10), count: nextDaily })
-        );
-      } catch {
-        // Ignore storage error
-      }
-
       set((s) => ({
-        mediaAssets: createdAssets.length > 0 ? [...s.mediaAssets, ...createdAssets] : s.mediaAssets,
+        mediaAssets: nextMediaAssets,
         tracks: nextTracks,
         aspectRatio: nextRatio,
         reframe: res.subjectFocus
@@ -2254,23 +2265,19 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           ...s.cutPlansById,
           [planId]: { plan: res.plan, stats: planStats, engine: res.engine },
         },
-        dailyCutCount: nextDaily,
         audioClarityEnabled: res.plan.audio.voiceClarity,
         autoDuckingEnabled: res.plan.audio.duckUnderSpeech,
         aiImpactStats: impact,
         isAiExecuting: false,
         liveChecklist: [],
+        pipelineProgressPct: 100,
         comparison: { ...s.comparison, mode: 'ai-edit', enabled: false },
-        geminiConfig: {
-          ...s.geminiConfig,
-          lastInteractionId: res.interactionId || s.geminiConfig.lastInteractionId,
-        },
         aiMessages: [...s.aiMessages, assistantMsg],
       }));
 
       audioScheduler.resyncIfPlaying(
         nextTracks,
-        latest.mediaAssets,
+        nextMediaAssets,
         0,
         latest.masterVolume,
         false,
@@ -2282,6 +2289,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       get().triggerAutoSave();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Schnittplan konnte nicht erstellt werden.';
+      const isMissingKey = err instanceof MissingApiKeyError || /GROQ_API_KEY|API-Schlüssel/i.test(message);
+
       const errMsg: AIChatMessage = {
         id: uid('msg-err'),
         role: 'assistant',
@@ -2293,6 +2302,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         isAiExecuting: false,
         liveChecklist: [],
         chatAttachments: attached,
+        missingKeyPrompt: isMissingKey
+          ? { message, promptText: prompt, attachments: attached }
+          : null,
+        pipelineStages: s.pipelineStages.map((st) =>
+          st.status === 'running' ? { ...st, status: 'error', detail: message } : st
+        ),
         aiMessages: [...s.aiMessages, errMsg],
       }));
     }
@@ -2329,15 +2344,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         .replace(/^-|-$/g, '') || 'vela-master';
     const outputFileName = `${safeProject}-${resolution}.mp4`;
 
-    set({
+    set((s) => ({
+      pipelineStages: s.pipelineStages.map((st) =>
+        st.key === 'render'
+          ? { ...st, status: 'running', detail: 'Initialisiere FFmpeg.wasm…', progressPct: 2 }
+          : st
+      ),
       renderJob: {
         status: 'loading',
         progress: 0.02,
         engine: window.velaDesktop?.isDesktop ? 'ffmpeg-native' : 'ffmpeg-wasm',
-        message: 'Initialisiere FFmpeg Render-Pipeline…',
+        message: 'Initialisiere FFmpeg.wasm Render-Pipeline…',
         startedAt: Date.now(),
       },
-    });
+    }));
 
     try {
       const result = await renderTimelineWithFfmpeg(
@@ -2353,7 +2373,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         },
         {
           onStatus: (engine, message, progress) => {
+            const pct = Math.round(progress * 100);
             set((s) => ({
+              pipelineStages: s.pipelineStages.map((st) =>
+                st.key === 'render'
+                  ? { ...st, status: 'running', detail: message, progressPct: pct }
+                  : st
+              ),
               renderJob: {
                 ...s.renderJob,
                 status: progress < 0.15 ? 'loading' : 'rendering',
@@ -2367,7 +2393,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       );
 
       const url = URL.createObjectURL(result.blob);
-      set({
+      set((s) => ({
+        pipelineStages: s.pipelineStages.map((st) =>
+          st.key === 'render'
+            ? {
+                ...st,
+                status: 'done',
+                detail: `MP4 fertig (${(result.bytes.byteLength / (1024 * 1024)).toFixed(1)} MB)`,
+                progressPct: 100,
+              }
+            : st
+        ),
         renderJob: {
           status: 'done',
           progress: 1,
@@ -2377,7 +2413,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           outputName: outputFileName,
           outputBytes: result.bytes.byteLength,
         },
-      });
+      }));
 
       if (autoDownload) {
         if (window.velaDesktop?.isDesktop) {
@@ -2393,18 +2429,24 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        set({
+        set((s) => ({
+          pipelineStages: s.pipelineStages.map((st) =>
+            st.key === 'render' ? { ...st, status: 'skipped', detail: 'Abgebrochen', progressPct: 0 } : st
+          ),
           renderJob: {
             status: 'cancelled',
             progress: 0,
             engine: null,
             message: 'FFmpeg-Render abgebrochen.',
           },
-        });
+        }));
         return;
       }
       const msg = err instanceof Error ? err.message : String(err);
-      set({
+      set((s) => ({
+        pipelineStages: s.pipelineStages.map((st) =>
+          st.key === 'render' ? { ...st, status: 'error', detail: msg, progressPct: 0 } : st
+        ),
         renderJob: {
           status: 'error',
           progress: 0,
@@ -2412,7 +2454,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           message: 'FFmpeg-Render fehlgeschlagen',
           error: msg,
         },
-      });
+      }));
     }
   },
 

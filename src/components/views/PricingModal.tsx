@@ -18,7 +18,7 @@ export const PricingModal: React.FC = () => {
         initial={{ opacity: 0, scale: 0.97 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-        className="w-full max-w-5xl max-h-[90dvh] rounded-[14px] bg-black border border-white/[0.16] flex flex-col overflow-hidden shadow-2xl"
+        className="w-full max-w-4xl max-h-[90dvh] rounded-[14px] bg-black border border-white/[0.16] flex flex-col overflow-hidden shadow-2xl"
       >
         <div className="px-5 py-3.5 border-b border-white/[0.08] bg-[#050505] flex items-center justify-between shrink-0">
           <span className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#A1A1A1]">

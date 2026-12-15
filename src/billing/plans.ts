@@ -1,32 +1,32 @@
-import type { GeminiModelId } from '../types/edl.ts';
-
-export type PlanTier = 'free' | 'pro' | 'studio';
-export type BillingInterval = 'monthly' | 'yearly';
-export type StudioEngineModelId = 'vela-core' | GeminiModelId;
+export type PlanTier = 'free' | 'pro_waitlist';
+export type StudioEngineModelId = 'groq-cloud' | 'gemini-byok' | 'local-dsp';
+export type StudioModelId = StudioEngineModelId;
 
 export interface PlanDefinition {
   id: PlanTier;
-  name: string;
-  monthlyEur: number;
-  yearlyPerMonthEur: number;
-  dailyCutLimit: number;
-  maxVideoMinutes: number;
-  maxExportResolution: '720p' | '1080p' | '4k';
+  name: { de: string; en: string };
+  status: 'active' | 'planned';
+  priceLabel: { de: string; en: string };
+  monthlyEur: number | null;
+  maxRecommendedMinutes: number;
+  maxExportResolution: '1080p' | '4k';
   maxExportFps: 30 | 60;
   allowColdOpenHook: boolean;
-  allowBatchMultiClip: boolean;
-  highlightColor: string;
   features: {
     de: string[];
     en: string[];
   };
+  realisticNote: {
+    de: string;
+    en: string;
+  };
 }
 
 export interface StudioModelSpec {
-  id: StudioModelId;
+  id: StudioEngineModelId;
   label: string;
   tier: PlanTier;
-  provider: 'local-dsp' | 'gemini';
+  provider: 'groq' | 'gemini' | 'local-dsp';
   speedRating: 1 | 2 | 3 | 4 | 5;
   qualityRating: 1 | 2 | 3 | 4 | 5;
   speedClass: {
@@ -43,276 +43,147 @@ export interface StudioModelSpec {
   };
 }
 
-export type StudioModelId = StudioEngineModelId;
-
 export const PLANS: Record<PlanTier, PlanDefinition> = {
   free: {
     id: 'free',
-    name: 'Free',
+    name: { de: 'Free / Open Beta', en: 'Free / Open Beta' },
+    status: 'active',
+    priceLabel: { de: '0 € · Komplett kostenlos', en: '€0 · Completely free' },
     monthlyEur: 0,
-    yearlyPerMonthEur: 0,
-    dailyCutLimit: 60,
-    maxVideoMinutes: 12,
+    maxRecommendedMinutes: 5,
     maxExportResolution: '1080p',
     maxExportFps: 30,
     allowColdOpenHook: true,
-    allowBatchMultiClip: false,
-    highlightColor: '#EDEDED',
     features: {
       de: [
-        'Großzügiger Start: 60 komplette Schnitte pro Tag',
-        '3 Modelle inklusive: Vela Drift 1.0, Pulse 1.1 & Sol 1.2',
-        'Videos, mehrere Bilder (PNG/JPG/WebP) & Musik hochladen',
-        'Cloud-Synchronisation deiner Projekte über alle Geräte',
-        '1080p 30fps MP4-Export ohne Wasserzeichen',
+        'Lokaler Browser-Videoschnitt via FFmpeg.wasm (Single-Threaded Core)',
+        'MP4-Export bis 1080p ohne Wasserzeichen direkt auf deinem Gerät',
+        'Echte KI-Schnittanalyse über /api/ai-edit (Groq Whisper + Llama) oder lokalen Audio-DSP',
+        'Multi-Track-Timeline mit Schnitt, Tempo-Anpassung, Bild-Overlays & Untertiteln',
+        'Modulare KI-Schnittstelle (lib/ai-engine.ts) für eigene Modelle',
       ],
       en: [
-        'Generous start: 60 complete edits per day',
-        '3 models included: Vela Drift 1.0, Pulse 1.1 & Sol 1.2',
-        'Upload videos, multiple images & music directly in Studio',
-        'Cross-device Cloud Sync for your project library',
-        '1080p 30fps MP4 export with zero watermarks',
+        'Local browser video editing via FFmpeg.wasm (single-threaded core)',
+        'Watermark-free MP4 export up to 1080p directly on your device',
+        'Real AI cut & transcript analysis via /api/ai-edit (Groq Whisper + Llama) or local DSP',
+        'Multi-track timeline with trims, speed changes, image overlays & captions',
+        'Modular AI provider interface (lib/ai-engine.ts) for custom models',
       ],
     },
+    realisticNote: {
+      de: 'Da FFmpeg.wasm im Browser-Arbeitsspeicher läuft, eignet sich die Open Beta am besten für Clips bis ca. 5 Min. (~150 MB) bei 720p/1080p.',
+      en: 'Because FFmpeg.wasm runs inside browser tab memory, Open Beta works best for clips up to ~5 min (~150 MB) at 720p/1080p.',
+    },
   },
-  pro: {
-    id: 'pro',
-    name: 'Pro',
-    monthlyEur: 9,
-    yearlyPerMonthEur: 7,
-    dailyCutLimit: 300,
-    maxVideoMinutes: 45,
+  pro_waitlist: {
+    id: 'pro_waitlist',
+    name: { de: 'Pro (Geplant)', en: 'Pro (Planned)' },
+    status: 'planned',
+    priceLabel: {
+      de: 'In Entwicklung – noch nicht buchbar',
+      en: 'In development – not bookable yet',
+    },
+    monthlyEur: null,
+    maxRecommendedMinutes: 60,
     maxExportResolution: '4k',
     maxExportFps: 60,
     allowColdOpenHook: true,
-    allowBatchMultiClip: false,
-    highlightColor: '#0070F3',
     features: {
       de: [
-        'Alles aus Free + Hoch-Klasse: Vela Astra 2.0 & Lyra 2.1',
-        '5× höheres Limit (300 Schnitte / Tag) & Clips bis 45 Min.',
-        'Präzisester Satz-Bild-Abgleich & erweiterte Bildgenerierung',
-        'Vollständige Referenz-Cuts & eigene Stil-Profile speichern',
-        '1080p 60fps & 4K 30fps Master-Export via FFmpeg',
+        'Geplant: Server-/Cloud-Rendering für lange Videos & 4K ohne Browser-RAM-Limit',
+        'Geplant: Eigene gespeicherte Schnitt-Presets geräteübergreifend synchronisieren',
+        'Geplant: Höhere API-Kontingente für lange Whisper-Transkriptionen (> 15 Min.)',
+        'Geplant: Anbindung für eigene selbst trainierte Schnitt-Modelle',
       ],
       en: [
-        'Everything in Free + High tier: Vela Astra 2.0 & Lyra 2.1',
-        '5× higher daily allowance (300 edits/day) & videos up to 45 min',
-        'Tighter sentence-to-image placement & image generation',
-        'Save unlimited complete Reference Cuts & style presets',
-        '1080p 60fps & 4K 30fps Master export via FFmpeg',
+        'Planned: Server/cloud rendering for long videos & 4K without browser RAM limits',
+        'Planned: Sync custom reusable editing presets across devices',
+        'Planned: Higher API quotas for long-form Whisper transcriptions (> 15 min)',
+        'Planned: Dedicated hosting hook for your own trained cut models',
       ],
     },
-  },
-  studio: {
-    id: 'studio',
-    name: 'Studio',
-    monthlyEur: 24,
-    yearlyPerMonthEur: 19,
-    dailyCutLimit: 10000,
-    maxVideoMinutes: 120,
-    maxExportResolution: '4k',
-    maxExportFps: 60,
-    allowColdOpenHook: true,
-    allowBatchMultiClip: true,
-    highlightColor: '#7928CA',
-    features: {
-      de: [
-        'Schaltet das Flaggschiff frei: Vela Nova 2.5 (Sehr Hoch)',
-        'Maximale Gründlichkeit & 1M-Kontext für lange Produktionen (bis 2 Std.)',
-        'Cloud-Workspace ohne Limit + natives Windows-Programm (.exe)',
-        '4K 60fps Studio-Master mit Sidechain-Audio & libass-Untertiteln',
-        'Volle kommerzielle Produktionslizenz',
-      ],
-      en: [
-        'Unlocks the flagship tier: Vela Nova 2.5 (Maximum)',
-        'Maximum accuracy & 1M context depth for long-form edits (up to 2 hrs)',
-        'Priority Cloud Sync + native Windows desktop app (.exe)',
-        '4K 60fps Studio Master with sidechain audio & libass captions',
-        'Full commercial production license',
-      ],
+    realisticNote: {
+      de: 'Aktuell finden keine Zahlungen oder Abos statt. Du kannst dich unverbindlich für den Start von Pro vormerken.',
+      en: 'No billing or paid checkout is active during Open Beta. Join the waitlist to be notified when cloud rendering launches.',
     },
   },
 };
 
 export const STUDIO_MODELS: StudioModelSpec[] = [
   {
-    id: 'vela-core',
-    label: 'Vela Drift 1.0',
+    id: 'groq-cloud',
+    label: 'Groq Whisper + Llama 3.3',
+    tier: 'free',
+    provider: 'groq',
+    speedRating: 5,
+    qualityRating: 4,
+    speedClass: { de: 'Schnell · API', en: 'Fast · API' },
+    badge: { de: '/api/ai-edit', en: '/api/ai-edit' },
+    description: {
+      de: 'Extrahiert echte Sprache via Groq Whisper Large v3 Turbo und plant Schnitte sowie Untertitel mit Llama 3.3 70B.',
+      en: 'Transcribes real speech via Groq Whisper Large v3 Turbo and plans cuts & captions with Llama 3.3 70B.',
+    },
+  },
+  {
+    id: 'gemini-byok',
+    label: 'Google Gemini API (Eigener Key)',
+    tier: 'free',
+    provider: 'gemini',
+    speedRating: 4,
+    qualityRating: 4,
+    speedClass: { de: 'BYOK · API', en: 'BYOK · API' },
+    badge: { de: 'Google AI Studio', en: 'Google AI Studio' },
+    description: {
+      de: 'Verwendet deinen eigenen Google AI Studio API-Schlüssel direkt im Browser für Transkript- & Schnittplanung.',
+      en: 'Uses your own Google AI Studio API key directly in the browser for transcript and cut planning.',
+    },
+  },
+  {
+    id: 'local-dsp',
+    label: 'Lokale Audio-DSP Analyse',
     tier: 'free',
     provider: 'local-dsp',
     speedRating: 5,
     qualityRating: 3,
-    speedClass: { de: 'Sofort · Lokal', en: 'Instant · Local' },
-    badge: { de: 'Free · Lokal', en: 'Free · On-Device' },
+    speedClass: { de: '100 % Lokal · Offline', en: '100% Local · Offline' },
+    badge: { de: 'Kein API-Key nötig', en: 'No API key required' },
     description: {
-      de: 'Rechnet direkt auf deinem Gerät: extrem schnell, ohne Wartezeit und ohne Limit.',
-      en: 'Runs directly on your device: zero wait time and unlimited daily cuts.',
-    },
-  },
-  {
-    id: 'gemini-3.5-flash-lite',
-    label: 'Vela Pulse 1.1',
-    tier: 'free',
-    provider: 'gemini',
-    speedRating: 5,
-    qualityRating: 2,
-    speedClass: { de: 'Schnell', en: 'Fast' },
-    badge: { de: 'Free · Schnell', en: 'Free · Fast' },
-    description: {
-      de: 'Höchste Geschwindigkeit für schnelle Rohschnitte, weniger Tiefenprüfung.',
-      en: 'Top speed for instant rough cuts with lighter scene reasoning.',
-    },
-  },
-  {
-    id: 'gemini-4-hydrogen',
-    label: 'Vela Sol 1.2',
-    tier: 'free',
-    provider: 'gemini',
-    speedRating: 4,
-    qualityRating: 3,
-    speedClass: { de: 'Mittel · Standard', en: 'Balanced' },
-    badge: { de: 'Free · Standard', en: 'Free · Standard' },
-    description: {
-      de: 'Ausgewogene Mitte aus Tempo, sicherem Sprach-Timing und soliden Bildeinblendungen.',
-      en: 'Balanced mix of speed, speech timing, and reliable image overlays.',
-    },
-  },
-  {
-    id: 'gemini-4-neon',
-    label: 'Vela Astra 2.0',
-    tier: 'pro',
-    provider: 'gemini',
-    speedRating: 3,
-    qualityRating: 4,
-    speedClass: { de: 'Hoch', en: 'High' },
-    badge: { de: 'Pro · Hoch', en: 'Pro · High' },
-    description: {
-      de: 'Deutlich präzisere Pausen-, Geschwindigkeits- & Satz-zu-Bild-Ausrichtung.',
-      en: 'Significantly tighter pause removal, speed curves, and sentence-level overlays.',
-    },
-  },
-  {
-    id: 'gemini-4-argon',
-    label: 'Vela Lyra 2.1',
-    tier: 'pro',
-    provider: 'gemini',
-    speedRating: 2,
-    qualityRating: 4,
-    speedClass: { de: 'Hoch · Gründlich', en: 'High · Deep' },
-    badge: { de: 'Pro · Gründlich', en: 'Pro · Deep' },
-    description: {
-      de: 'Nimmt sich mehr Prüfzeit für komplexe Regie-Anweisungen und mehrere Bilder.',
-      en: 'Dedicated analytical pass for complex multi-directive prompts and storytelling.',
-    },
-  },
-  {
-    id: 'gemini-4-carbon',
-    label: 'Vela Nova 2.5',
-    tier: 'studio',
-    provider: 'gemini',
-    speedRating: 2,
-    qualityRating: 5,
-    speedClass: { de: 'Sehr Hoch · Maximum', en: 'Maximum' },
-    badge: { de: 'Studio · Maximum', en: 'Studio · Max' },
-    description: {
-      de: 'Langsamer, aber kompromisslos exakt: tiefste Analyse von jedem Wort, Schnitt & Bild.',
-      en: 'Slower but uncompromisingly accurate: deepest frame, speech & multi-image precision.',
+      de: 'Analysiert Audio-Pegel (RMS) lokal im Browser, entfernt Sprechpausen und wendet Zeit-/Overlay-Befehle ohne Server an.',
+      en: 'Analyzes audio RMS energy locally in-browser, removes silent pauses, and applies explicit directives offline.',
     },
   },
 ];
 
-const TIER_RANK: Record<PlanTier, number> = {
-  free: 0,
-  pro: 1,
-  studio: 2,
-};
-
-export function tierSatisfies(userTier: PlanTier, requiredTier: PlanTier): boolean {
-  return TIER_RANK[userTier] >= TIER_RANK[requiredTier];
+export function normalizePlanTier(raw: unknown): PlanTier {
+  return raw === 'pro_waitlist' ? 'pro_waitlist' : 'free';
 }
 
-export function canUseModel(userTier: PlanTier, modelId: StudioModelId): boolean {
-  const spec = STUDIO_MODELS.find((m) => m.id === modelId);
-  if (!spec) return true;
-  return tierSatisfies(userTier, spec.tier);
+export function normalizeEngineModel(raw: unknown): StudioEngineModelId {
+  if (raw === 'groq-cloud' || raw === 'gemini-byok' || raw === 'local-dsp') {
+    return raw;
+  }
+  if (typeof raw === 'string' && raw.startsWith('gemini-')) {
+    return 'gemini-byok';
+  }
+  return 'local-dsp';
+}
+
+export function canUseModel(_userTier: PlanTier, _modelId: StudioEngineModelId): boolean {
+  // All active Open Beta providers are unlocked for 0 €
+  return true;
 }
 
 export function canExportSpec(
-  userTier: PlanTier,
+  _userTier: PlanTier,
   resolution: '720p' | '1080p' | '4k',
-  fps: 24 | 30 | 60
-): { allowed: boolean; requiredTier: PlanTier } {
-  if (resolution === '4k' && fps === 60) {
-    return { allowed: tierSatisfies(userTier, 'studio'), requiredTier: 'studio' };
-  }
-  if (resolution === '4k' || fps === 60) {
-    return { allowed: tierSatisfies(userTier, 'pro'), requiredTier: 'pro' };
+  _fps: 24 | 30 | 60
+): { allowed: boolean; requiredTier: PlanTier; reason?: string } {
+  if (resolution === '4k') {
+    return {
+      allowed: false,
+      requiredTier: 'pro_waitlist',
+      reason: 'planned-pro-cloud',
+    };
   }
   return { allowed: true, requiredTier: 'free' };
-}
-
-export function getStripePaymentLink(tier: PlanTier, interval: BillingInterval): string | null {
-  const env = (typeof import.meta !== 'undefined' && (import.meta as unknown as { env?: Record<string, string> }).env) || {};
-  if (tier === 'pro') {
-    return (
-      (interval === 'yearly' ? env.VITE_STRIPE_LINK_PRO_YEARLY : env.VITE_STRIPE_LINK_PRO_MONTHLY) ||
-      null
-    );
-  }
-  if (tier === 'studio') {
-    return (
-      (interval === 'yearly' ? env.VITE_STRIPE_LINK_STUDIO_YEARLY : env.VITE_STRIPE_LINK_STUDIO_MONTHLY) ||
-      null
-    );
-  }
-  return null;
-}
-
-export interface StripeCheckoutResponse {
-  url?: string;
-  mode?: 'live-checkout' | 'payment-link' | 'unconfigured';
-  message?: string;
-}
-
-export async function startStripeSubscriptionCheckout(
-  tier: Exclude<PlanTier, 'free'>,
-  interval: BillingInterval,
-  customerEmail?: string
-): Promise<StripeCheckoutResponse> {
-  const directLink = getStripePaymentLink(tier, interval);
-  if (directLink) {
-    return { url: directLink, mode: 'payment-link' };
-  }
-
-  const base =
-    typeof window !== 'undefined' && (window.location.protocol === 'http:' || window.location.protocol === 'https:')
-      ? ''
-      : 'https://vela-studio-ten.vercel.app';
-
-  try {
-    const res = await fetch(`${base}/api/stripe-checkout`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        plan: tier,
-        interval,
-        email: customerEmail,
-        origin: typeof window !== 'undefined' ? window.location.origin : 'https://vela-studio-ten.vercel.app',
-      }),
-    });
-    const data = (await res.json()) as StripeCheckoutResponse;
-    if (res.ok && data.url) {
-      return { url: data.url, mode: 'live-checkout' };
-    }
-    return {
-      mode: 'unconfigured',
-      message: data.message || 'Stripe Checkout ist noch nicht verbunden.',
-    };
-  } catch {
-    return {
-      mode: 'unconfigured',
-      message: 'Checkout-Endpunkt auf Vercel konfigurieren (STRIPE_SECRET_KEY), um Live-Abos zu starten.',
-    };
-  }
 }

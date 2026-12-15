@@ -54,64 +54,50 @@ export const LegalModal: React.FC = () => {
           {tab === 'imprint' && (
             <>
               <h3 className="text-[15.5px] font-semibold text-white">
-                {isDe ? 'Impressum (§ 5 DDG / § 18 Abs. 2 MStV)' : 'Legal Notice / Imprint'}
+                {isDe ? 'Impressum (§ 5 DDG)' : 'Legal Notice / Imprint'}
               </h3>
               <p>
                 {isDe
-                  ? 'Verantwortlich für den Betrieb und die Inhalte dieser Web-Anwendung (Hinweis: Für die geschäftliche Live-Schaltung eigene Adresse & USt-ID in Vercel über VITE_LEGAL_NAME / VITE_LEGAL_ADDRESS hinterlegen):'
-                  : 'Operator details for this web application (override via VITE_LEGAL_NAME / VITE_LEGAL_ADDRESS in Vercel):'}
+                  ? 'Dieses Projekt befindet sich in der kostenlosen Open Beta. Vor einem öffentlichen, kommerziellen Start werden vollständige Anbieterangaben über die Vercel-Umgebungsvariablen VITE_LEGAL_NAME, VITE_LEGAL_ADDRESS und VITE_LEGAL_EMAIL gepflegt:'
+                  : 'This application is currently running in free Open Beta. Complete legal operator info is configured via VITE_LEGAL_NAME / VITE_LEGAL_ADDRESS before commercial launch:'}
               </p>
               <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3.5 font-mono text-[11.5px] text-[#EDEDED] space-y-1.5">
                 <div>{LEGAL_OPERATOR.brandName} · {LEGAL_OPERATOR.legalName}</div>
                 <div>{LEGAL_OPERATOR.address}</div>
                 <div>E-Mail: {LEGAL_OPERATOR.email}</div>
-                <div>Telefon: {LEGAL_OPERATOR.phone}</div>
-                <div>Steuer/USt: {LEGAL_OPERATOR.vatId}</div>
+                <div>Status: {LEGAL_OPERATOR.vatId}</div>
               </div>
-              <p className="text-[12px] text-[#888888]">
-                {isDe
-                  ? 'Plattform zur Online-Streitbeilegung (OS): Wir sind weder verpflichtet noch bereit, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.'
-                  : 'Alternative dispute resolution: We do not participate in formal consumer arbitration boards unless required by applicable law.'}
-              </p>
             </>
           )}
 
           {tab === 'privacy' && (
             <>
               <h3 className="text-[15.5px] font-semibold text-white">
-                {isDe ? 'Datenschutzerklärung (DSGVO Art. 13)' : 'Privacy Policy (GDPR)'}
+                {isDe ? 'Datenschutzerklärung' : 'Privacy Policy'}
               </h3>
               <p>
                 <strong className="text-white">
-                  {isDe ? '1. Hosting & Zugriffsdaten:' : '1. Hosting & Infrastructure:'}
+                  {isDe ? '1. Lokale Videobearbeitung via FFmpeg.wasm:' : '1. Local Video Processing via FFmpeg.wasm:'}
                 </strong>{' '}
                 {isDe
-                  ? `Diese Website wird über ${LEGAL_OPERATOR.hosting} bereitgestellt. Beim Aufruf werden technisch notwendige Server-Logs (IP-Adresse, Zeitstempel, User-Agent) zur Auslieferung und Sicherheit gemäß Art. 6 Abs. 1 lit. f DSGVO verarbeitet.`
-                  : `Hosted on ${LEGAL_OPERATOR.hosting}. Standard HTTP request metadata is processed for reliable delivery and security (Art. 6(1)(f) GDPR).`}
+                  ? 'Deine Videodateien, Bilder, Timeline-Schnitte und fertigen MP4-Exporte verbleiben lokal in deinem Browser (IndexedDB / Arbeitsspeicher). Es werden keine Videodateien zum Rendern auf unseren Server hochgeladen.'
+                  : 'Your video files, images, timeline cuts, and final MP4 exports stay local inside your browser (IndexedDB and WebAssembly memory). No video files are uploaded for server rendering.'}
               </p>
               <p>
                 <strong className="text-white">
-                  {isDe ? '2. Lokale Medien & FFmpeg:' : '2. Local Media & FFmpeg:'}
+                  {isDe ? '2. Optionale KI-Audio- & Transkript-Analyse:' : '2. Optional AI Audio & Transcript Analysis:'}
                 </strong>{' '}
                 {isDe
-                  ? 'Videos, Bilder, Audios und Schnitt-Projekte werden standardmäßig lokal in deinem Browser (IndexedDB) gespeichert und per WebAssembly-FFmpeg gerendert.'
-                  : 'Uploaded videos, images, audio files, and timeline state remain in browser IndexedDB and render locally via WebAssembly FFmpeg.'}
+                  ? 'Nur wenn du aktiv die Cloud-Schnittanalyse (Groq Whisper + Llama über /api/ai-edit oder deinen eigenen Gemini API-Key) startest, werden die extrahierte Audio-Spur und dein Text-Prompt an den jeweiligen API-Anbieter übertragen. Im Modus „Lokale Audio-DSP“ findet keinerlei Server-Übertragung statt.'
+                  : 'Only when you explicitly run cloud analysis (Groq Whisper + Llama via /api/ai-edit or your personal Gemini key) are extracted audio and prompts transmitted to the chosen API provider. Local Audio-DSP runs 100% offline.'}
               </p>
               <p>
                 <strong className="text-white">
-                  {isDe ? '3. Konto-Bestätigung & Google Gemini API:' : '3. Account Verification & Gemini API:'}
+                  {isDe ? '3. Hosting & lokaler Speicher:' : '3. Hosting & Storage:'}
                 </strong>{' '}
                 {isDe
-                  ? 'Zur E-Mail-Verifizierung versenden wir einen 6-stelligen Einmalcode (über Brevo bzw. Resend). Verbindest du freiwillig deinen Google AI Studio Schlüssel, werden Medien zur Analyse und Bildgenerierung verschlüsselt an Google übertragen.'
-                  : 'Signup verification sends a one-time 6-digit code via Brevo or Resend. Connecting an optional Google AI Studio key sends prompts/media directly to Google Gemini.'}
-              </p>
-              <p>
-                <strong className="text-white">
-                  {isDe ? '4. Stripe Zahlungen & Cookies:' : '4. Stripe Payments & Storage:'}
-                </strong>{' '}
-                {isDe
-                  ? `Kostenpflichtige Abos werden über ${LEGAL_OPERATOR.payments} abgewickelt. Wir verwenden keine Werbe- oder Tracking-Cookies, sondern ausschließlich technisch notwendigen lokalen Speicher (Sprache, Projekt-Status). Auskunft & Löschung jederzeit über ${LEGAL_OPERATOR.email}.`
-                  : `Paid tiers are processed by ${LEGAL_OPERATOR.payments}. Zero advertising or tracking cookies are set; only essential local storage (language, session, projects) is used.`}
+                  ? `Auslieferung über ${LEGAL_OPERATOR.hosting}. Wir setzen keine Werbe- oder Tracking-Cookies ein.`
+                  : `Served via ${LEGAL_OPERATOR.hosting}. Zero advertising or tracking cookies are used.`}
               </p>
             </>
           )}
@@ -119,25 +105,25 @@ export const LegalModal: React.FC = () => {
           {tab === 'terms' && (
             <>
               <h3 className="text-[15.5px] font-semibold text-white">
-                {isDe ? 'Nutzungsbedingungen (AGB)' : 'Terms of Service'}
+                {isDe ? 'Nutzungsbedingungen (Open Beta)' : 'Terms of Service (Open Beta)'}
               </h3>
               <p>
-                <strong className="text-white">{isDe ? '1. Leistungsumfang:' : '1. Scope:'}</strong>{' '}
+                <strong className="text-white">{isDe ? '1. Kostenlose Beta:' : '1. Free Beta:'}</strong>{' '}
                 {isDe
-                  ? 'Vela Studio bietet Werkzeuge zum Schneiden, Transkribieren, Generieren von Bildeinblendungen und Exportieren von Videos im Free-Tarif sowie den Tarifen Pro und Studio.'
-                  : 'Vela Studio provides browser-based video cutting, transcription, image overlay generation, and FFmpeg MP4 export across Free, Pro, and Studio tiers.'}
+                  ? 'Vela Studio steht in der Open Beta kostenlos (0 €) für lokalen Browser-Schnitt und KI-gestützte Schnittplanung zur Verfügung. Es bestehen derzeit keine kostenpflichtigen Abonnements.'
+                  : 'Vela Studio is currently free (0 EUR) during Open Beta. No paid subscriptions or automated charges are active.'}
               </p>
               <p>
-                <strong className="text-white">{isDe ? '2. Eigentumsrechte:' : '2. Ownership:'}</strong>{' '}
+                <strong className="text-white">{isDe ? '2. Technische Grenzen:' : '2. Technical Limits:'}</strong>{' '}
                 {isDe
-                  ? 'Alle Rechte an hochgeladenem Ausgangsmaterial sowie fertig gerenderten Videos, Audiospuren und generierten Einblendungen verbleiben zu 100 % bei dir. Du bist verantwortlich dafür, dass hochgeladene Medien keine Urheber- oder Persönlichkeitsrechte Dritter verletzen.'
-                  : 'You retain 100% ownership of all uploaded source footage and exported renders. You warrant you have rights to all media processed in Vela Studio.'}
+                  ? 'Da der Videoschnitt über FFmpeg.wasm lokal im Browser-Tab ausgeführt wird, können sehr lange oder hochauflösende Dateien durch den verfügbaren Arbeitsspeicher deines Geräts begrenzt sein.'
+                  : 'Because video rendering runs in-browser via FFmpeg.wasm, very long or high-resolution clips may be constrained by local device RAM.'}
               </p>
               <p>
-                <strong className="text-white">{isDe ? '3. Laufzeit & Kündigung:' : '3. Billing & Cancellation:'}</strong>{' '}
+                <strong className="text-white">{isDe ? '3. Rechte am Material:' : '3. Ownership:'}</strong>{' '}
                 {isDe
-                  ? 'Kostenpflichtige Tarife (Pro / Studio) verlängern sich monatlich bzw. jährlich und sind jederzeit mit Wirkung zum Periodenende direkt über das Stripe Kundenportal kündbar.'
-                  : 'Paid subscriptions renew monthly or annually and can be cancelled anytime via the Stripe Customer Portal with effect at the end of the billing period.'}
+                  ? 'Alle Rechte an hochgeladenen und exportierten Videos bleiben vollständig bei dir.'
+                  : 'You retain 100% ownership of all uploaded and exported media.'}
               </p>
             </>
           )}
@@ -145,17 +131,12 @@ export const LegalModal: React.FC = () => {
           {tab === 'withdrawal' && (
             <>
               <h3 className="text-[15.5px] font-semibold text-white">
-                {isDe ? 'Widerrufsbelehrung (Digitale Inhalte & Abos)' : 'Right of Withdrawal (EU Consumers)'}
+                {isDe ? 'Hinweis zu Kosten & Abos' : 'Billing & Withdrawal Info'}
               </h3>
               <p>
                 {isDe
-                  ? 'Verbraucher in der EU haben grundsätzlich ein gesetzliches 14-tägiges Widerrufsrecht bei Abschluss eines kostenpflichtigen Abonnements (Pro / Studio). Die Frist beträgt 14 Tage ab Vertragsschluss.'
-                  : 'EU consumers have a statutory 14-day right to withdraw from a paid subscription contract starting on the day the contract is concluded.'}
-              </p>
-              <p>
-                {isDe
-                  ? `Zur Ausübung genügt eine formlose Mitteilung per E-Mail an ${LEGAL_OPERATOR.email} (mit Name und Konto-E-Mail). Im Fall eines wirksamen Widerrufs erstatten wir bereits geleistete Zahlungen über Stripe innerhalb von 14 Tagen zurück.`
-                  : `To exercise this right, email ${LEGAL_OPERATOR.email} before the 14-day period expires. Refunds are issued via Stripe within 14 days.`}
+                  ? 'Aktuell sind in Vela Studio Open Beta alle nutzbaren Funktionen kostenlos (0 €). Die Pro-Stufe befindet sich in Entwicklung und ist noch nicht buchbar — daher entstehen aktuell keine Zahlungen und keine kostenpflichtigen Verträge.'
+                  : 'All available features in Vela Studio Open Beta are currently free (€0). The Pro tier is still in development and not bookable yet, so no charges take place.'}
               </p>
             </>
           )}

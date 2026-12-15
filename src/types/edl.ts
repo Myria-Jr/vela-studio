@@ -191,6 +191,7 @@ export type GeminiModelId =
 
 export interface GeminiConfig {
   apiKey: string;
+  groqApiKey?: string;
   model: GeminiModelId;
   connected: boolean;
   lastLatencyMs?: number;

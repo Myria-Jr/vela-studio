@@ -88,7 +88,29 @@ async function importImageFile(file: File, objectUrl: string): Promise<MediaAsse
   });
 }
 
+const MAX_BROWSER_FILE_BYTES = 500 * 1024 * 1024; // 500 MB safety cap for browser WASM memory
+const VALID_MEDIA_EXT_RX = /\.(mp4|webm|mov|m4v|mkv|avi|png|jpe?g|webp|gif|svg|bmp|avif|mp3|wav|m4a|ogg|aac|flac)$/i;
+
 export async function importLocalMediaFile(file: File): Promise<MediaAsset> {
+  if (!file || file.size === 0) {
+    throw new Error(`Die Datei "${file?.name || 'Unbekannt'}" ist leer (0 Bytes).`);
+  }
+  if (file.size > MAX_BROWSER_FILE_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(0);
+    throw new Error(
+      `"${file.name}" ist ${mb} MB groß. Im Browser-FFmpeg.wasm-Modus werden Dateien bis maximal 500 MB unterstützt (ideal bis ca. 150 MB / 5 Min.).`
+    );
+  }
+  const hasMediaMime =
+    file.type.startsWith('video/') ||
+    file.type.startsWith('image/') ||
+    file.type.startsWith('audio/');
+  if (!hasMediaMime && !VALID_MEDIA_EXT_RX.test(file.name)) {
+    throw new Error(
+      `Nicht unterstütztes Dateiformat: "${file.name}". Erlaubt sind Videos (MP4, WebM, MOV), Bilder (PNG, JPG, WebP) und Audio (MP3, WAV, M4A).`
+    );
+  }
+
   const objectUrl = URL.createObjectURL(file);
   const isImage =
     file.type.startsWith('image/') ||

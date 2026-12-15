@@ -3,11 +3,11 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   Check,
+  Clock,
   Cloud,
-  CreditCard,
+  Code2,
   Database,
   Download,
-  ExternalLink,
   KeyRound,
   Loader2,
   LogOut,
@@ -19,19 +19,13 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import {
-  BillingInterval,
-  PLANS,
-  PlanTier,
-  STUDIO_MODELS,
-  canUseModel,
-  startStripeSubscriptionCheckout,
-} from '../../billing/plans';
+import { PLANS, STUDIO_MODELS, StudioEngineModelId } from '../../billing/plans';
 import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { AspectRatio } from '../../types/editor';
 import { VelaBrandLogo } from '../ui/BrandMark';
 import { LanguageToggle } from '../ui/LanguageToggle';
+import { WaitlistModal } from './WaitlistModal';
 
 type AccountTab = 'profile' | 'billing' | 'personalization' | 'data' | 'keys';
 
@@ -40,10 +34,8 @@ export const AccountSettingsView: React.FC = () => {
   const isDe = lang === 'de';
 
   const currentUser = useEditorStore((s) => s.currentUser);
-  const currentPlan = useEditorStore((s) => s.currentPlan);
-  const billingInterval = useEditorStore((s) => s.billingInterval);
-  const setBillingInterval = useEditorStore((s) => s.setBillingInterval);
-  const dailyCutCount = useEditorStore((s) => s.dailyCutCount);
+  const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
+  const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
   const userPreferences = useEditorStore((s) => s.userPreferences);
   const updateUserPreferences = useEditorStore((s) => s.updateUserPreferences);
   const updateUserProfile = useEditorStore((s) => s.updateUserProfile);
@@ -66,14 +58,14 @@ export const AccountSettingsView: React.FC = () => {
   const [nameDraft, setNameDraft] = useState(currentUser?.name || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileNotice, setProfileNotice] = useState<string | null>(null);
-  const [checkoutLoading, setCheckoutLoading] = useState<PlanTier | null>(null);
-  const [billingMsg, setBillingMsg] = useState<string | null>(null);
+  const [waitlistOpen, setWaitlistOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const isSignedIn = Boolean(currentUser && !currentUser.isGuest && currentUser.emailVerified);
-  const planSpec = PLANS[currentPlan];
+  const freePlan = PLANS.free;
+  const proPlan = PLANS.pro_waitlist;
   const initial = (currentUser?.name || currentUser?.email || 'V')[0].toUpperCase();
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -83,7 +75,7 @@ export const AccountSettingsView: React.FC = () => {
     setProfileNotice(null);
     try {
       await updateUserProfile({ name: nameDraft.trim() });
-      setProfileNotice(isDe ? 'Profil gespeichert & synchronisiert.' : 'Profile saved & synced.');
+      setProfileNotice(isDe ? 'Profil gespeichert.' : 'Profile saved.');
     } finally {
       setSavingProfile(false);
     }
@@ -101,26 +93,10 @@ export const AccountSettingsView: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleUpgrade = async (tier: Exclude<PlanTier, 'free'>) => {
-    setCheckoutLoading(tier);
-    setBillingMsg(null);
-    try {
-      const res = await startStripeSubscriptionCheckout(tier, billingInterval, currentUser?.email);
-      if (res.url) {
-        window.location.href = res.url;
-        return;
-      }
-      setBillingMsg(res.message || (isDe ? 'Stripe Checkout nicht verfügbar.' : 'Checkout unavailable.'));
-    } finally {
-      setCheckoutLoading(null);
-    }
-  };
-
   const handleExportAllData = () => {
     const payload = {
       exportedAt: new Date().toISOString(),
       account: currentUser ? { name: currentUser.name, email: currentUser.email } : null,
-      plan: currentPlan,
       preferences: userPreferences,
       projects: savedProjects,
       styleVault,
@@ -136,15 +112,14 @@ export const AccountSettingsView: React.FC = () => {
 
   const TABS: Array<{ id: AccountTab; label: string; icon: React.FC<{ className?: string }> }> = [
     { id: 'profile', label: isDe ? 'Profil & Konto' : 'Profile & Account', icon: User },
-    { id: 'billing', label: isDe ? 'Abo & Stripe' : 'Plan & Billing', icon: CreditCard },
+    { id: 'billing', label: isDe ? 'Open Beta & Pro' : 'Open Beta & Pro', icon: Clock },
     { id: 'personalization', label: isDe ? 'Personalisierung' : 'Personalization', icon: Sliders },
-    { id: 'data', label: isDe ? 'Cloud & Daten' : 'Cloud & Data', icon: Database },
-    { id: 'keys', label: isDe ? 'Modelle & Schlüssel' : 'Models & Keys', icon: KeyRound },
+    { id: 'data', label: isDe ? 'Speicher & Daten' : 'Storage & Data', icon: Database },
+    { id: 'keys', label: isDe ? 'KI-Provider & Keys' : 'AI Providers & Keys', icon: KeyRound },
   ];
 
   return (
     <div className="bg-black text-[#EDEDED] w-full h-full min-h-0 overflow-y-auto flex flex-col">
-      {/* Sticky Minimal Top Navigation */}
       <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 backdrop-blur-md bg-black/85 border-b border-white/[0.08] shrink-0">
         <div className="max-w-[1160px] h-full mx-auto flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -177,20 +152,18 @@ export const AccountSettingsView: React.FC = () => {
         </div>
       </header>
 
-      {/* Google × OpenAI × Vercel Settings Grid */}
       <main className="flex-1 max-w-[1160px] w-full mx-auto px-4 sm:px-8 py-6 sm:py-10">
         <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-6 lg:gap-10">
-          {/* Sidebar / Mobile Scroll Tabs */}
           <aside className="space-y-4">
             <div className="hidden lg:block px-2 space-y-0.5">
               <div className="text-[12px] font-mono uppercase tracking-[0.12em] text-[#666666]">
                 {isDe ? 'KONTO & DATEN' : 'ACCOUNT & SETTINGS'}
               </div>
               <div className="text-[13.5px] font-medium text-white truncate">
-                {currentUser?.name || 'Gast / Demo'}
+                {currentUser?.name || (isDe ? 'Lokaler Modus' : 'Local Mode')}
               </div>
               <div className="text-[11.5px] text-[#888888] truncate">
-                {currentUser?.email || 'lokaler Modus'}
+                {currentUser?.email || 'IndexedDB'}
               </div>
             </div>
 
@@ -217,7 +190,6 @@ export const AccountSettingsView: React.FC = () => {
             </nav>
           </aside>
 
-          {/* Detail Panel */}
           <motion.section
             key={activeTab}
             initial={{ opacity: 0, y: 6 }}
@@ -225,248 +197,188 @@ export const AccountSettingsView: React.FC = () => {
             transition={{ duration: 0.18 }}
             className="space-y-6 min-w-0"
           >
-            {/* TAB 1: PROFILE & AUTH */}
+            {/* TAB 1: PROFILE */}
             {activeTab === 'profile' && (
-              <div className="space-y-5">
-                <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
-                    <div className="flex items-center gap-4 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => avatarInputRef.current?.click()}
-                        title={isDe ? 'Profilbild ändern' : 'Change avatar'}
-                        className="relative w-16 h-16 rounded-full bg-white text-black font-semibold text-xl flex items-center justify-center overflow-hidden shrink-0 border border-white/25 hover:opacity-90 transition"
-                      >
-                        {currentUser?.avatarUrl ? (
-                          <img
-                            src={currentUser.avatarUrl}
-                            alt={currentUser.name}
-                            className="w-full h-full object-cover"
-                          />
+              <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
+                  <div className="flex items-center gap-4 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => avatarInputRef.current?.click()}
+                      title={isDe ? 'Profilbild ändern' : 'Change avatar'}
+                      className="relative w-16 h-16 rounded-full bg-white text-black font-semibold text-xl flex items-center justify-center overflow-hidden shrink-0 border border-white/25 hover:opacity-90 transition"
+                    >
+                      {currentUser?.avatarUrl ? (
+                        <img
+                          src={currentUser.avatarUrl}
+                          alt={currentUser.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span>{initial}</span>
+                      )}
+                    </button>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <h1 className="text-[18px] font-semibold text-white truncate">
+                        {currentUser?.name || (isDe ? 'Lokaler Arbeitsbereich' : 'Local Workspace')}
+                      </h1>
+                      <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#888888]">
+                        <span className="truncate">{currentUser?.email || 'lokal@browser'}</span>
+                        {isSignedIn ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10.5px] font-mono">
+                            <MailCheck className="w-3 h-3" />
+                            <span>{isDe ? 'Verifiziert' : 'Verified'}</span>
+                          </span>
                         ) : (
-                          <span>{initial}</span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] text-[#A1A1A1] text-[10.5px] font-mono">
+                            {isDe ? 'Lokal ohne Konto' : 'Local Session'}
+                          </span>
                         )}
-                      </button>
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
-                      />
-                      <div className="min-w-0 space-y-1">
-                        <h1 className="text-[18px] font-semibold text-white truncate">
-                          {currentUser?.name || (isDe ? 'Gast-Workspace' : 'Guest Workspace')}
-                        </h1>
-                        <div className="flex flex-wrap items-center gap-2 text-[12px] text-[#888888]">
-                          <span className="truncate">{currentUser?.email || 'demo@vela.studio'}</span>
-                          {isSignedIn ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10.5px] font-mono">
-                              <MailCheck className="w-3 h-3" />
-                              <span>{isDe ? 'Verifiziert' : 'Verified'}</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/[0.06] text-[#A1A1A1] text-[10.5px] font-mono">
-                              {isDe ? 'Lokal / Gast' : 'Guest'}
-                            </span>
-                          )}
-                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!isSignedIn ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        setRoute('auth');
+                      }}
+                      className="studio-btn-primary rounded-full px-4 h-10 text-[12.5px] font-semibold shrink-0"
+                    >
+                      {isDe ? 'Konto erstellen' : 'Create Account'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => signOutUser()}
+                      className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] flex items-center gap-1.5 text-[#EDEDED] shrink-0"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>{isDe ? 'Abmelden' : 'Sign Out'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {isSignedIn ? (
+                  <form onSubmit={handleSaveProfile} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] text-[#A1A1A1]">
+                          {isDe ? 'Anzeigename' : 'Display Name'}
+                        </label>
+                        <input
+                          type="text"
+                          value={nameDraft}
+                          onChange={(e) => setNameDraft(e.target.value)}
+                          className="w-full h-10 rounded-[9px] bg-black border border-white/[0.14] focus:border-white px-3 text-[13px] text-white outline-none"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-[12px] text-[#A1A1A1]">
+                          {isDe ? 'E-Mail-Adresse' : 'Email Address'}
+                        </label>
+                        <input
+                          type="email"
+                          disabled
+                          value={currentUser?.email || ''}
+                          className="w-full h-10 rounded-[9px] bg-[#050505] border border-white/[0.08] px-3 text-[13px] text-[#666666] outline-none"
+                        />
                       </div>
                     </div>
 
-                    {!isSignedIn ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setAuthMode('signup');
-                          setRoute('auth');
-                        }}
-                        className="studio-btn-primary rounded-full px-4 h-10 text-[12.5px] font-semibold shrink-0"
-                      >
-                        {isDe ? 'Konto erstellen / Verifizieren' : 'Sign Up & Verify'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => signOutUser()}
-                        className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] flex items-center gap-1.5 text-[#EDEDED] shrink-0"
-                      >
-                        <LogOut className="w-3.5 h-3.5" />
-                        <span>{isDe ? 'Abmelden' : 'Sign Out'}</span>
-                      </button>
+                    {profileNotice && (
+                      <div className="rounded-[9px] bg-emerald-500/10 border border-emerald-400/25 px-3 py-2 text-[12px] text-emerald-200 flex items-center gap-2">
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span>{profileNotice}</span>
+                      </div>
                     )}
-                  </div>
 
-                  {isSignedIn ? (
-                    <form onSubmit={handleSaveProfile} className="space-y-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
-                          <label className="text-[12px] text-[#A1A1A1]">
-                            {isDe ? 'Anzeigename' : 'Display Name'}
-                          </label>
-                          <input
-                            type="text"
-                            value={nameDraft}
-                            onChange={(e) => setNameDraft(e.target.value)}
-                            className="w-full h-10 rounded-[9px] bg-black border border-white/[0.14] focus:border-white px-3 text-[13px] text-white outline-none"
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <label className="text-[12px] text-[#A1A1A1]">
-                            {isDe ? 'E-Mail-Adresse' : 'Email Address'}
-                          </label>
-                          <input
-                            type="email"
-                            disabled
-                            value={currentUser?.email || ''}
-                            className="w-full h-10 rounded-[9px] bg-[#050505] border border-white/[0.08] px-3 text-[13px] text-[#666666] outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {profileNotice && (
-                        <div className="rounded-[9px] bg-emerald-500/10 border border-emerald-400/25 px-3 py-2 text-[12px] text-emerald-200 flex items-center gap-2">
-                          <Check className="w-4 h-4 shrink-0" />
-                          <span>{profileNotice}</span>
-                        </div>
-                      )}
-
-                      <div className="flex justify-end">
-                        <button
-                          type="submit"
-                          disabled={savingProfile}
-                          className="studio-btn-primary rounded-full px-5 h-10 text-[12.5px] font-semibold flex items-center gap-2"
-                        >
-                          {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          <span>{isDe ? 'Änderungen speichern' : 'Save Changes'}</span>
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <p className="text-[13px] text-[#888888] leading-relaxed">
-                      {isDe
-                        ? 'Melde dich mit E-Mail (6-stelliger Code) oder Google an, um deinen Namen, Avatar, Tarif und alle Projekte geräteübergreifend in deiner Vela Cloud zu speichern.'
-                        : 'Sign in with email (6-digit OTP verification) or Google to sync your profile, active plan, and projects across every device.'}
-                    </p>
-                  )}
-                </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={savingProfile}
+                        className="studio-btn-primary rounded-full px-5 h-10 text-[12.5px] font-semibold flex items-center gap-2"
+                      >
+                        {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>{isDe ? 'Änderungen speichern' : 'Save Changes'}</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <p className="text-[13px] text-[#888888] leading-relaxed">
+                    {isDe
+                      ? 'Du kannst den kompletten Editor kostenlos ohne Konto nutzen. Mit einem optionalen Konto werden nur deine Projekt-Einstellungen und Timeline-Strukturen zusätzlich gesichert — Videodateien bleiben immer lokal.'
+                      : 'You can use the entire editor for free without an account. Signing in optionally backs up project metadata; video files always stay local.'}
+                  </p>
+                )}
               </div>
             )}
 
-            {/* TAB 2: SUBSCRIPTION & STRIPE */}
+            {/* TAB 2: HONEST OPEN BETA & PLANNED PRO */}
             {activeTab === 'billing' && (
-              <div className="space-y-5">
-                <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/[0.08]">
-                    <div>
-                      <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#888888]">
-                        {isDe ? 'Aktives Abonnement' : 'Current Subscription'}
-                      </div>
-                      <h2 className="text-xl font-semibold text-white mt-1">
-                        Vela {planSpec.name} ·{' '}
-                        <span className="text-[#888888] font-normal">
-                          {billingInterval === 'yearly'
-                            ? `${planSpec.yearlyPerMonthEur} €`
-                            : `${planSpec.monthlyEur} €`}{' '}
-                          {t('perMonth')}
-                        </span>
-                      </h2>
+              <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+                  <div>
+                    <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#888888]">
+                      {isDe ? 'Aktiver Status' : 'Current Status'}
                     </div>
+                    <h2 className="text-xl font-semibold text-white mt-1">
+                      {freePlan.name[lang]} · 0 €
+                    </h2>
+                  </div>
+                  <span className="font-mono text-[10.5px] px-2.5 py-1 rounded bg-white text-black font-semibold self-start">
+                    {isDe ? 'KOSTENLOS AKTIV' : 'FREE BETA ACTIVE'}
+                  </span>
+                </div>
 
-                    <div className="inline-flex rounded-[9px] bg-black border border-white/[0.12] p-1 self-start">
-                      {(['monthly', 'yearly'] as BillingInterval[]).map((iv) => (
-                        <button
-                          key={iv}
-                          type="button"
-                          onClick={() => setBillingInterval(iv)}
-                          className={`px-3 h-7 rounded-[6px] text-[11.5px] font-medium transition ${
-                            billingInterval === iv ? 'bg-white text-black font-semibold' : 'text-[#888888]'
-                          }`}
-                        >
-                          {iv === 'monthly' ? t('billingMonthly') : t('billingYearly')}
-                        </button>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-[12px] bg-black border border-white/[0.12] p-4 space-y-2.5">
+                    <div className="text-[14px] font-semibold text-white">{freePlan.name[lang]}</div>
+                    <ul className="space-y-1.5 text-[12px] text-[#A1A1A1]">
+                      {freePlan.features[lang].map((f) => (
+                        <li key={f} className="flex items-start gap-2">
+                          <Check className="w-3.5 h-3.5 text-white shrink-0 mt-0.5" />
+                          <span>{f}</span>
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   </div>
 
-                  {/* Usage & Export Quota */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Heutige Schnitte' : 'Daily Edits'}
+                  <div className="rounded-[12px] bg-black border border-white/[0.10] p-4 flex flex-col justify-between gap-4">
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[14px] font-semibold text-white">{proPlan.name[lang]}</span>
+                        <span className="font-mono text-[10px] px-2 py-0.5 rounded border border-white/15 text-[#888888]">
+                          {isDe ? 'IN ENTWICKLUNG' : 'PLANNED'}
+                        </span>
                       </div>
-                      <div className="text-lg font-semibold text-white mt-1 tabular-timecode">
-                        {dailyCutCount} / {planSpec.dailyCutLimit > 1000 ? '∞' : planSpec.dailyCutLimit}
-                      </div>
+                      <ul className="space-y-1.5 text-[12px] text-[#888888]">
+                        {proPlan.features[lang].map((f) => (
+                          <li key={f} className="flex items-start gap-2">
+                            <Clock className="w-3.5 h-3.5 text-[#666666] shrink-0 mt-0.5" />
+                            <span>{f}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </div>
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Max. Export' : 'Max Export'}
-                      </div>
-                      <div className="text-lg font-semibold text-white mt-1">
-                        {planSpec.maxExportResolution.toUpperCase()} · {planSpec.maxExportFps} fps
-                      </div>
-                    </div>
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Freigeschaltete Modelle' : 'Unlocked Models'}
-                      </div>
-                      <div className="text-lg font-semibold text-white mt-1">
-                        {STUDIO_MODELS.filter((m) => canUseModel(currentPlan, m.id)).length} / {STUDIO_MODELS.length}
-                      </div>
-                    </div>
-                  </div>
 
-                  {/* Direct Upgrade Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    {(['pro', 'studio'] as Array<Exclude<PlanTier, 'free'>>).map((tierId) => {
-                      const p = PLANS[tierId];
-                      const active = currentPlan === tierId;
-                      const price = billingInterval === 'yearly' ? p.yearlyPerMonthEur : p.monthlyEur;
-                      return (
-                        <div
-                          key={tierId}
-                          className="rounded-[12px] bg-black border border-white/[0.12] p-4 flex flex-col justify-between gap-4"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[15px] font-semibold text-white">Vela {p.name}</span>
-                              <span className="font-mono text-[13px] text-white font-semibold">
-                                {price} € / {isDe ? 'Monat' : 'mo'}
-                              </span>
-                            </div>
-                            <p className="text-[12px] text-[#888888]">{p.features[lang][0]}</p>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={active || checkoutLoading === tierId}
-                            onClick={() => handleUpgrade(tierId)}
-                            className={`w-full h-10 rounded-full text-[12.5px] font-semibold flex items-center justify-center gap-2 transition ${
-                              active
-                                ? 'bg-white/[0.08] text-[#888888] cursor-default'
-                                : 'studio-btn-primary'
-                            }`}
-                          >
-                            {checkoutLoading === tierId && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                            <span>
-                              {active
-                                ? t('currentPlanBadge')
-                                : tierId === 'pro'
-                                ? t('choosePro')
-                                : t('chooseStudio')}
-                            </span>
-                            {!active && <ExternalLink className="w-3.5 h-3.5" />}
-                          </button>
-                        </div>
-                      );
-                    })}
+                    <button
+                      type="button"
+                      onClick={() => setWaitlistOpen(true)}
+                      className="w-full h-10 rounded-full vercel-btn-secondary text-[12.5px] font-medium"
+                    >
+                      {isDe ? 'Pro-Warteliste & Infos öffnen' : 'Open Pro Waitlist'}
+                    </button>
                   </div>
-
-                  {billingMsg && (
-                    <div className="rounded-[9px] bg-[#141416] border border-white/[0.12] px-3.5 py-2.5 text-[12px] text-[#EDEDED]">
-                      {billingMsg}
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -476,12 +388,12 @@ export const AccountSettingsView: React.FC = () => {
               <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
                 <div className="border-b border-white/[0.08] pb-4">
                   <h2 className="text-[17px] font-semibold text-white">
-                    {isDe ? 'Personalisierung & Studio-Standards' : 'Personalization & Defaults'}
+                    {isDe ? 'Personalisierung & Editor-Standards' : 'Personalization & Defaults'}
                   </h2>
                   <p className="text-[12.5px] text-[#888888] mt-1">
                     {isDe
-                      ? 'Diese Voreinstellungen gelten für jedes neue Projekt auf allen verbundenen Geräten.'
-                      : 'These defaults apply to every new project across your synced devices.'}
+                      ? 'Voreinstellungen für neue Timeline-Projekte in diesem Browser.'
+                      : 'Default settings applied to new projects.'}
                   </p>
                 </div>
 
@@ -517,256 +429,181 @@ export const AccountSettingsView: React.FC = () => {
 
                     <div className="space-y-1.5">
                       <label className="text-[12px] text-[#A1A1A1]">
-                        {isDe ? 'Bevorzugtes Schnitt-Modell' : 'Preferred Cut Model'}
+                        {isDe ? 'Standard KI-Provider' : 'Default AI Provider'}
                       </label>
                       <select
                         value={userPreferences.defaultModelId}
                         onChange={(e) =>
                           updateUserPreferences({
-                            defaultModelId: e.target.value as typeof userPreferences.defaultModelId,
+                            defaultModelId: e.target.value as StudioEngineModelId,
                           })
                         }
                         className="w-full h-10 rounded-[9px] bg-black border border-white/[0.14] px-3 text-[12.5px] text-white outline-none"
                       >
                         {STUDIO_MODELS.map((m) => (
-                          <option
-                            key={m.id}
-                            value={m.id}
-                            disabled={!canUseModel(currentPlan, m.id)}
-                          >
+                          <option key={m.id} value={m.id}>
                             {m.label} ({m.speedClass[lang]})
-                            {!canUseModel(currentPlan, m.id) ? ` · ${m.tier.toUpperCase()}` : ''}
                           </option>
                         ))}
                       </select>
                     </div>
-
-                    <div className="space-y-1.5">
-                      <label className="text-[12px] text-[#A1A1A1]">
-                        {isDe ? 'Standard-Untertitel-Stil' : 'Default Caption Style'}
-                      </label>
-                      <select
-                        value={userPreferences.defaultCaptionPreset}
-                        onChange={(e) =>
-                          updateUserPreferences({
-                            defaultCaptionPreset: e.target.value as typeof userPreferences.defaultCaptionPreset,
-                          })
-                        }
-                        className="w-full h-10 rounded-[9px] bg-black border border-white/[0.14] px-3 text-[12.5px] text-white outline-none"
-                      >
-                        <option value="tiktok-storyteller">Creator Pop (Wort-Highlight)</option>
-                        <option value="gaming-news">High-Contrast Bold (Gaming)</option>
-                        <option value="clean-vlog">Minimal Clean (Untere Zeile)</option>
-                        <option value="viral-shorts">Editorial Caps</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 pt-2">
-                    {[
-                      {
-                        key: 'autoClarity' as const,
-                        title: isDe ? 'Stimm-Clarity standardmäßig aktiv' : 'Voice Clarity EQ by default',
-                        sub: isDe ? 'Stimmt Sprache automatisch auf −14 LUFS ab' : 'Enhances speech clarity and −14 LUFS loudness',
-                      },
-                      {
-                        key: 'autoDucking' as const,
-                        title: isDe ? 'Musik automatisch absenken (Ducking)' : 'Auto-duck music beneath voice',
-                        sub: isDe ? 'Regelt Hintergrundmusik weich herunter sobald du sprichst' : 'Lowers music softly while speaking',
-                      },
-                    ].map((row) => {
-                      const on = userPreferences[row.key];
-                      return (
-                        <div
-                          key={row.key}
-                          className="rounded-[10px] bg-black border border-white/[0.09] px-3.5 py-3 flex items-center justify-between gap-3"
-                        >
-                          <div>
-                            <div className="text-[13px] font-medium text-white">{row.title}</div>
-                            <div className="text-[11.5px] text-[#888888]">{row.sub}</div>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={on}
-                            onClick={() => updateUserPreferences({ [row.key]: !on })}
-                            className={`w-10 h-5 rounded-full p-0.5 transition shrink-0 ${
-                              on ? 'bg-white' : 'bg-white/15'
-                            }`}
-                          >
-                            <span
-                              className={`block w-4 h-4 rounded-full transition-transform ${
-                                on ? 'translate-x-5 bg-black' : 'translate-x-0 bg-white/70'
-                              }`}
-                            />
-                          </button>
-                        </div>
-                      );
-                    })}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* TAB 4: CLOUD SYNC & DATA / PRIVACY */}
+            {/* TAB 4: LOCAL STORAGE & OPTIONAL SETTINGS SYNC */}
             {activeTab === 'data' && (
-              <div className="space-y-5">
-                <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
-                    <div>
-                      <h2 className="text-[17px] font-semibold text-white flex items-center gap-2">
-                        <Cloud className="w-4 h-4 text-white" />
-                        <span>{isDe ? 'Geräteübergreifende Vela Cloud' : 'Cross-Device Vela Cloud'}</span>
-                      </h2>
-                      <p className="text-[12.5px] text-[#888888] mt-1">
-                        {isSignedIn
-                          ? isDe
-                            ? 'Projekte, Schnitte & Referenz-Stile werden verschlüsselt auf EU-Servern (Frankfurt) synchronisiert.'
-                            : 'Projects, timelines, and reference styles sync encrypted to Frankfurt Cloud storage.'
-                          : isDe
-                          ? 'Melde dich an, um Projekte über PC, Smartphone und Windows-App nahtlos fortzusetzen.'
-                          : 'Sign in to continue seamlessly across PC, phone, and desktop app.'}
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-black border border-white/[0.14] text-[#EDEDED] self-start shrink-0">
-                      {cloudSyncStatus === 'syncing'
-                        ? t('cloudSyncing')
-                        : cloudSyncStatus === 'synced'
-                        ? t('cloudSynced')
-                        : isDe
-                        ? 'Nur lokal'
-                        : 'Local only'}
-                    </span>
-                  </div>
-
-                  {/* Stats */}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Projekte' : 'Projects'}
-                      </div>
-                      <div className="text-lg font-semibold text-white mt-0.5">{savedProjects.length}</div>
-                    </div>
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Referenz-Stile' : 'Style Presets'}
-                      </div>
-                      <div className="text-lg font-semibold text-white mt-0.5">{styleVault.length}</div>
-                    </div>
-                    <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
-                      <div className="font-mono text-[10px] uppercase text-[#666666]">
-                        {isDe ? 'Medien' : 'Assets'}
-                      </div>
-                      <div className="text-lg font-semibold text-white mt-0.5">{mediaAssets.length}</div>
-                    </div>
-                  </div>
-
-                  {lastCloudSyncAt && (
-                    <div className="font-mono text-[11px] text-[#888888]">
-                      {isDe ? 'Letzter Cloud-Abgleich:' : 'Last cloud sync:'}{' '}
-                      {new Date(lastCloudSyncAt).toLocaleTimeString()}
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2.5">
-                    {isSignedIn && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => syncWorkspaceToCloud()}
-                          disabled={cloudSyncStatus === 'syncing'}
-                          className="studio-btn-primary rounded-full px-4 h-10 text-[12.5px] font-semibold flex items-center gap-2"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>{t('cloudSyncNow')}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => pullWorkspaceFromCloud()}
-                          disabled={cloudSyncStatus === 'syncing'}
-                          className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>{isDe ? 'Aus Cloud laden' : 'Pull from Cloud'}</span>
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleExportAllData}
-                      className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{isDe ? 'Alle Projekte (JSON)' : 'Download All Data'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setLegalModalOpen(true)}
-                      className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
-                    >
-                      <Shield className="w-3.5 h-3.5" />
-                      <span>{isDe ? 'DSGVO & Rechtliches' : 'Privacy & Legal'}</span>
-                    </button>
-                  </div>
-
-                  <div className="pt-3 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <div className="text-[13px] font-medium text-white">
-                        {isDe ? 'Gespeicherte Projekte zurücksetzen' : 'Clear Saved Projects'}
-                      </div>
-                      <div className="text-[11.5px] text-[#888888]">
-                        {isDe
-                          ? 'Löscht lokale Projekte sowie gespeicherte Cloud-Kopien unwiderruflich.'
-                          : 'Permanently deletes local saved projects and cloud backups.'}
-                      </div>
-                    </div>
-                    {confirmClear ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await clearLocalStudioData();
-                            setConfirmClear(false);
-                          }}
-                          className="px-3.5 h-9 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[12px] font-semibold"
-                        >
-                          {isDe ? 'Ja, wirklich löschen' : 'Confirm Delete'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClear(false)}
-                          className="vercel-btn-secondary px-3 h-9 rounded-full text-[12px]"
-                        >
-                          {isDe ? 'Abbrechen' : 'Cancel'}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClear(true)}
-                        className="vercel-btn-secondary rounded-full px-4 h-9 text-[12px] text-rose-300 flex items-center gap-1.5 self-start"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>{isDe ? 'Daten löschen' : 'Reset Data'}</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 5: MODELS & KEYS */}
-            {activeTab === 'keys' && (
               <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
-                <div className="flex items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
                   <div>
-                    <h2 className="text-[17px] font-semibold text-white">
-                      {isDe ? 'Modell-Klassen & API-Schlüssel' : 'Model Classes & API Keys'}
+                    <h2 className="text-[17px] font-semibold text-white flex items-center gap-2">
+                      <Cloud className="w-4 h-4 text-white" />
+                      <span>{isDe ? 'Lokale Medien & optionale Sicherung' : 'Local Media & Optional Sync'}</span>
                     </h2>
                     <p className="text-[12.5px] text-[#888888] mt-1">
                       {isDe
-                        ? 'Vergleiche Geschwindigkeit und Gründlichkeit der Vela-Modelle oder verbinde deinen eigenen Gemini-Schlüssel.'
-                        : 'Compare speed vs accuracy across Vela models or connect your personal Gemini key.'}
+                        ? 'Hochgeladene Videos, Bilder & Audios bleiben lokal in deinem Browser (IndexedDB). Mit Konto werden nur Projekt-Metadaten & Schnitt-Einstellungen gesichert.'
+                        : 'Uploaded videos, images & audio files stay local in browser IndexedDB. Accounts optionally back up project metadata only.'}
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11px] px-2.5 py-1 rounded-full bg-black border border-white/[0.14] text-[#EDEDED] self-start shrink-0">
+                    {cloudSyncStatus === 'syncing'
+                      ? t('cloudSyncing')
+                      : cloudSyncStatus === 'synced'
+                      ? t('cloudSynced')
+                      : isDe
+                      ? 'Nur lokal'
+                      : 'Local only'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
+                    <div className="font-mono text-[10px] uppercase text-[#666666]">
+                      {isDe ? 'Projekte' : 'Projects'}
+                    </div>
+                    <div className="text-lg font-semibold text-white mt-0.5">{savedProjects.length}</div>
+                  </div>
+                  <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
+                    <div className="font-mono text-[10px] uppercase text-[#666666]">
+                      {isDe ? 'Stil-Vorlagen' : 'Style Presets'}
+                    </div>
+                    <div className="text-lg font-semibold text-white mt-0.5">{styleVault.length}</div>
+                  </div>
+                  <div className="rounded-[10px] bg-black border border-white/[0.09] p-3.5">
+                    <div className="font-mono text-[10px] uppercase text-[#666666]">
+                      {isDe ? 'Medien (Lokal)' : 'Local Assets'}
+                    </div>
+                    <div className="text-lg font-semibold text-white mt-0.5">{mediaAssets.length}</div>
+                  </div>
+                </div>
+
+                {lastCloudSyncAt && (
+                  <div className="font-mono text-[11px] text-[#888888]">
+                    {isDe ? 'Letzter Backup-Abgleich:' : 'Last settings backup:'}{' '}
+                    {new Date(lastCloudSyncAt).toLocaleTimeString()}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2.5">
+                  {isSignedIn && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => syncWorkspaceToCloud()}
+                        disabled={cloudSyncStatus === 'syncing'}
+                        className="studio-btn-primary rounded-full px-4 h-10 text-[12.5px] font-semibold flex items-center gap-2"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{t('cloudSyncNow')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => pullWorkspaceFromCloud()}
+                        disabled={cloudSyncStatus === 'syncing'}
+                        className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{isDe ? 'Einstellungen laden' : 'Restore Settings'}</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleExportAllData}
+                    className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{isDe ? 'Projekte als JSON exportieren' : 'Download Backup JSON'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalOpen(true)}
+                    className="vercel-btn-secondary rounded-full px-4 h-10 text-[12.5px] font-medium flex items-center gap-2"
+                  >
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>{isDe ? 'Datenschutz & Rechtliches' : 'Privacy & Legal'}</span>
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[13px] font-medium text-white">
+                      {isDe ? 'Lokale Projekte zurücksetzen' : 'Clear Saved Projects'}
+                    </div>
+                    <div className="text-[11.5px] text-[#888888]">
+                      {isDe
+                        ? 'Entfernt gespeicherte lokale Projektstände aus diesem Browser.'
+                        : 'Removes saved local project drafts from this browser.'}
+                    </div>
+                  </div>
+                  {confirmClear ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await clearLocalStudioData();
+                          setConfirmClear(false);
+                        }}
+                        className="px-3.5 h-9 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[12px] font-semibold"
+                      >
+                        {isDe ? 'Ja, wirklich löschen' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="vercel-btn-secondary px-3 h-9 rounded-full text-[12px]"
+                      >
+                        {isDe ? 'Abbrechen' : 'Cancel'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(true)}
+                      className="vercel-btn-secondary rounded-full px-4 h-9 text-[12px] text-rose-300 flex items-center gap-1.5 self-start"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{isDe ? 'Daten löschen' : 'Reset Data'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: AI PROVIDERS & MODULAR INTERFACE */}
+            {activeTab === 'keys' && (
+              <div className="rounded-[14px] bg-[#0A0A0A] border border-white/[0.10] p-5 sm:p-7 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+                  <div>
+                    <h2 className="text-[17px] font-semibold text-white">
+                      {isDe ? 'KI-Provider & API-Schlüssel' : 'AI Providers & API Keys'}
+                    </h2>
+                    <p className="text-[12.5px] text-[#888888] mt-1">
+                      {isDe
+                        ? 'Alle Provider implementieren dieselbe Schnittstelle analyzeAndPlanCuts() in lib/ai-engine.ts.'
+                        : 'All providers implement the unified analyzeAndPlanCuts() interface in lib/ai-engine.ts.'}
                     </p>
                   </div>
                   <button
@@ -774,57 +611,65 @@ export const AccountSettingsView: React.FC = () => {
                     onClick={() => setApiModalOpen(true)}
                     className="studio-btn-primary rounded-full px-4 h-9 text-[12px] font-semibold shrink-0"
                   >
-                    {geminiConfig.connected
+                    {geminiConfig.groqApiKey || geminiConfig.apiKey
                       ? isDe
-                        ? 'Key verwalten'
-                        : 'Manage Key'
+                        ? 'Keys verwalten'
+                        : 'Manage Keys'
                       : isDe
-                      ? 'Gemini Key eingeben'
-                      : 'Connect Gemini Key'}
+                      ? 'API-Key verbinden'
+                      : 'Connect API Key'}
                   </button>
                 </div>
 
                 <div className="space-y-2">
                   {STUDIO_MODELS.map((m) => {
-                    const unlocked = canUseModel(currentPlan, m.id);
+                    const active = selectedEngineModel === m.id;
                     return (
-                      <div
+                      <button
                         key={m.id}
-                        className="rounded-[10px] bg-black border border-white/[0.09] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                        type="button"
+                        onClick={() => setSelectedEngineModel(m.id)}
+                        className={`w-full rounded-[10px] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-left border transition ${
+                          active
+                            ? 'bg-white/[0.07] border-white text-white'
+                            : 'bg-black border-white/[0.09] hover:border-white/25'
+                        }`}
                       >
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-[13.5px] font-semibold text-white">{m.label}</span>
                             <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white/[0.06] text-[#A1A1A1]">
-                              {m.speedClass[lang]}
+                              {m.badge[lang]}
                             </span>
-                            {!unlocked && (
-                              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white text-black font-semibold uppercase">
-                                {m.tier}
+                            {active && (
+                              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white text-black font-semibold">
+                                {isDe ? 'Aktiv' : 'Active'}
                               </span>
                             )}
                           </div>
                           <p className="text-[12px] text-[#888888] mt-0.5">{m.description[lang]}</p>
                         </div>
-                        <div className="flex items-center gap-3 font-mono text-[10.5px] text-[#A1A1A1] shrink-0">
-                          <span>
-                            {t('speedLabel')}: {'●'.repeat(m.speedRating)}
-                            {'○'.repeat(5 - m.speedRating)}
-                          </span>
-                          <span>
-                            {t('precisionLabel')}: {'●'.repeat(m.qualityRating)}
-                            {'○'.repeat(5 - m.qualityRating)}
-                          </span>
-                        </div>
-                      </div>
+                      </button>
                     );
                   })}
+
+                  <div className="rounded-[10px] bg-[#060607] border border-white/[0.08] px-4 py-3 flex items-start gap-2.5 text-[12px] text-[#A1A1A1]">
+                    <Code2 className="w-4 h-4 text-white shrink-0 mt-0.5" />
+                    <span>
+                      <strong className="text-white font-mono">lib/ai-engine.ts:</strong>{' '}
+                      {isDe
+                        ? 'Eigene trainierte Modelle (ONNX / Transformers.js / HTTP-Endpoint) lassen sich direkt über registerAiProvider() ohne UI-Umbau anbinden.'
+                        : 'Attach custom self-trained models (ONNX / Transformers.js / HTTP endpoint) via registerAiProvider() without touching UI code.'}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
           </motion.section>
         </div>
       </main>
+
+      <WaitlistModal open={waitlistOpen} onClose={() => setWaitlistOpen(false)} />
     </div>
   );
 };

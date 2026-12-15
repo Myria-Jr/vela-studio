@@ -11,7 +11,7 @@ export type AppRoute = 'landing' | 'auth' | 'hub' | 'studio' | 'account';
 export interface UserPreferences {
   defaultAspectRatio: AspectRatio;
   defaultCaptionPreset: 'tiktok-storyteller' | 'gaming-news' | 'clean-vlog' | 'viral-shorts';
-  defaultModelId: 'vela-core' | 'gemini-3.5-flash-lite' | 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-argon' | 'gemini-4-carbon';
+  defaultModelId: 'groq-cloud' | 'gemini-byok' | 'local-dsp';
   autoClarity: boolean;
   autoDucking: boolean;
   cloudAutoSync: boolean;

@@ -1,77 +1,111 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, ExternalLink, Image as ImageIcon, KeyRound, Loader2, RotateCcw, X } from 'lucide-react';
+import { CheckCircle2, Cpu, ExternalLink, KeyRound, Loader2, X } from 'lucide-react';
+import { STUDIO_MODELS, StudioEngineModelId } from '../billing/plans';
 import { testGeminiConnection } from '../engine/geminiBridge';
+import { resolveApiBase } from '../services/cloudSyncService';
 import { useEditorStore } from '../store/useEditorStore';
-import { GeminiModelId } from '../types/edl';
-import { setCustomBrandAsset, useCustomBrandAssets } from './ui/BrandMark';
 import { ApertureIcon } from './ui/StudioIcons';
-
-const GEMINI_MODELS: Array<{ id: GeminiModelId; label: string; badge: string }> = [
-  { id: 'gemini-3.5-flash-lite', label: 'Vela Pulse 1.1', badge: 'Free · Schnell' },
-  { id: 'gemini-4-hydrogen', label: 'Vela Sol 1.2', badge: 'Free · Standard' },
-  { id: 'gemini-4-neon', label: 'Vela Astra 2.0', badge: 'Pro · Hoch' },
-  { id: 'gemini-4-argon', label: 'Vela Lyra 2.1', badge: 'Pro · Gründlich' },
-  { id: 'gemini-4-carbon', label: 'Vela Nova 2.5', badge: 'Studio · Maximum' },
-];
 
 export const ApiSettingsModal: React.FC = () => {
   const isOpen = useEditorStore((s) => s.isApiModalOpen);
   const setOpen = useEditorStore((s) => s.setApiModalOpen);
   const geminiConfig = useEditorStore((s) => s.geminiConfig);
   const updateGeminiConfig = useEditorStore((s) => s.updateGeminiConfig);
-  const cursorLensEnabled = useEditorStore((s) => s.cursorLensEnabled);
-  const setCursorLensEnabled = useEditorStore((s) => s.setCursorLensEnabled);
+  const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
+  const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
 
-  const { logoUrl, bannerUrl } = useCustomBrandAssets();
-  const logoInputRef = useRef<HTMLInputElement>(null);
-  const bannerInputRef = useRef<HTMLInputElement>(null);
-
-  const [apiKeyInput, setApiKeyInput] = useState(geminiConfig.apiKey);
-  const [modelInput, setModelInput] = useState<GeminiModelId>(geminiConfig.model);
+  const [groqKeyInput, setGroqKeyInput] = useState(geminiConfig.groqApiKey || '');
+  const [geminiKeyInput, setGeminiKeyInput] = useState(geminiConfig.apiKey || '');
+  const [engineChoice, setEngineChoice] = useState<StudioEngineModelId>(selectedEngineModel);
+  const [serverGroqConfigured, setServerGroqConfigured] = useState<boolean | null>(null);
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setEngineChoice(selectedEngineModel);
+    fetch(`${resolveApiBase()}/api/ai-edit`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { configured?: boolean } | null) => {
+        if (d && typeof d.configured === 'boolean') {
+          setServerGroqConfigured(d.configured);
+        } else {
+          setServerGroqConfigured(false);
+        }
+      })
+      .catch(() => setServerGroqConfigured(false));
+  }, [isOpen, selectedEngineModel]);
+
   if (!isOpen) return null;
 
-  const handleBrandFile = (file: File | undefined, kind: 'logo' | 'banner') => {
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCustomBrandAsset(kind, reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-  };
-
-  const handleTestAndSave = async () => {
+  const handleSaveAndTest = async () => {
     setErrorMsg(null);
     setStatusMsg(null);
-    const trimmed = apiKeyInput.trim();
-    if (!trimmed) {
-      updateGeminiConfig({ apiKey: '', model: modelInput, connected: false });
-      setStatusMsg('Lokale Schnitt-Engine aktiv (ohne API-Key nutzbar).');
+    const trimmedGroq = groqKeyInput.trim();
+    const trimmedGemini = geminiKeyInput.trim();
+
+    if (engineChoice === 'local-dsp') {
+      updateGeminiConfig({
+        apiKey: trimmedGemini,
+        groqApiKey: trimmedGroq,
+        connected: false,
+      });
+      setSelectedEngineModel('local-dsp');
+      setStatusMsg('Lokale Audio-DSP Analyse aktiv (100 % offline, kein API-Key nötig).');
+      return;
+    }
+
+    if (engineChoice === 'groq-cloud') {
+      setTesting(true);
+      try {
+        updateGeminiConfig({
+          apiKey: trimmedGemini,
+          groqApiKey: trimmedGroq,
+          connected: Boolean(trimmedGroq || serverGroqConfigured),
+        });
+        setSelectedEngineModel('groq-cloud');
+        if (trimmedGroq || serverGroqConfigured) {
+          setStatusMsg(
+            trimmedGroq
+              ? 'Groq-Key lokal im Browser gespeichert (/api/ai-edit aktiv).'
+              : 'Server-GROQ_API_KEY auf Vercel erkannt (/api/ai-edit einsatzbereit).'
+          );
+        } else {
+          setErrorMsg(
+            'Kein GROQ_API_KEY erkannt. Trage deinen kostenlosen Groq-Key oben ein oder wähle „Lokale Audio-DSP“.'
+          );
+        }
+      } finally {
+        setTesting(false);
+      }
+      return;
+    }
+
+    // gemini-byok
+    if (!trimmedGemini) {
+      setErrorMsg('Bitte einen Google Gemini API-Key eingeben oder auf „Lokale Audio-DSP“ wechseln.');
       return;
     }
     setTesting(true);
     try {
-      const res = await testGeminiConnection(trimmed, modelInput);
+      const res = await testGeminiConnection(trimmedGemini, geminiConfig.model);
       updateGeminiConfig({
-        apiKey: trimmed,
-        model: modelInput,
+        apiKey: trimmedGemini,
+        groqApiKey: trimmedGroq,
         connected: true,
         lastLatencyMs: res.latencyMs,
       });
-      setStatusMsg(`Verbunden mit ${modelInput} über Gemini Interactions API (${res.latencyMs}ms).`);
+      setSelectedEngineModel('gemini-byok');
+      setStatusMsg(`Google Gemini verbunden (${res.latencyMs}ms).`);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Verbindung zu Gemini fehlgeschlagen. Lokale Engine bleibt aktiv.'
+          : 'Gemini-Verbindung fehlgeschlagen. Prüfe den Key oder nutze Groq / Lokale DSP.'
       );
-      updateGeminiConfig({ apiKey: trimmed, model: modelInput, connected: false });
+      updateGeminiConfig({ apiKey: trimmedGemini, groqApiKey: trimmedGroq, connected: false });
     } finally {
       setTesting(false);
     }
@@ -92,10 +126,10 @@ export const ApiSettingsModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <h2 className="text-[14px] font-semibold text-[#EDEDED] truncate">
-                Engine, Modelle &amp; Branding
+                KI-Provider &amp; API-Schlüssel
               </h2>
               <p className="font-mono text-[10.5px] text-[#888888] truncate">
-                Vela Drift 1.0 – Nova 2.5 · Cloud Sync &amp; FFmpeg 4K
+                lib/ai-engine.ts · Groq · Gemini · Lokal DSP
               </p>
             </div>
           </div>
@@ -108,164 +142,108 @@ export const ApiSettingsModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Gemini API Key (BYOK Free Tier) */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-[11.5px] font-medium text-[#EDEDED] flex items-center gap-1.5">
-              <KeyRound className="w-3.5 h-3.5 text-[#EDEDED]" />
-              <span>Gemini API-Schlüssel (Kostenlos)</span>
-            </label>
-            <a
-              href="https://aistudio.google.com/apikey"
-              target="_blank"
-              rel="noreferrer"
-              className="font-mono text-[10.5px] text-[#A1A1A1] hover:text-white inline-flex items-center gap-1"
-            >
-              <span>AI Studio Key holen</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          </div>
-          <input
-            type="password"
-            value={apiKeyInput}
-            onChange={(e) => setApiKeyInput(e.target.value)}
-            placeholder="AIza..."
-            className="w-full rounded-[8px] bg-black border border-white/[0.14] focus:border-white/45 px-3 py-2 text-[12px] text-white outline-none font-mono"
-          />
-          <p className="text-[10.5px] text-[#888888] leading-relaxed">
-            Dein Schlüssel bleibt ausschließlich lokal in deinem Browser. Im kostenlosen Google AI Studio Free Tier kann Google Eingaben zur Modellverbesserung verwenden.
-          </p>
-        </div>
-
+        {/* Provider Selector */}
         <div className="space-y-1.5">
           <label className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-            Gemini Multimodal Modell
+            Aktiver Schnitt-Provider
           </label>
-          <div className="space-y-1">
-            {GEMINI_MODELS.map((m) => (
+          <div className="space-y-1.5">
+            {STUDIO_MODELS.map((m) => (
               <button
                 key={m.id}
-                onClick={() => setModelInput(m.id)}
-                className={`w-full rounded-[8px] px-3 py-2 border flex items-center justify-between text-left transition ${
-                  modelInput === m.id
+                type="button"
+                onClick={() => setEngineChoice(m.id)}
+                className={`w-full rounded-[9px] px-3 py-2.5 border flex items-start justify-between gap-2 text-left transition ${
+                  engineChoice === m.id
                     ? 'bg-white/[0.09] border-white text-white'
                     : 'bg-[#0A0A0A] border-white/[0.08] text-[#A1A1A1] hover:border-white/20'
                 }`}
               >
-                <span className="text-[12px] font-medium text-[#EDEDED]">{m.label}</span>
-                <span className="font-mono text-[10px] text-[#888888]">{m.badge}</span>
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-medium text-[#EDEDED]">{m.label}</div>
+                  <div className="text-[11px] text-[#888888] mt-0.5 leading-snug">
+                    {m.description.de}
+                  </div>
+                </div>
+                <span className="font-mono text-[10px] text-[#888888] shrink-0">
+                  {m.badge.de}
+                </span>
               </button>
             ))}
           </div>
         </div>
 
-        {/* Custom Vela Logo & Banner Slot */}
-        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-              Vela Brand Assets (Logo &amp; Banner)
-            </span>
-            {(logoUrl || bannerUrl) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomBrandAsset('logo', null);
-                  setCustomBrandAsset('banner', null);
-                }}
-                className="text-[10.5px] text-[#888888] hover:text-white inline-flex items-center gap-1"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
+        {/* Groq API Key Input / Server Status */}
+        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11.5px] font-medium text-[#EDEDED] flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5 text-[#EDEDED]" />
+              <span>Groq API Key (/api/ai-edit · Whisper + Llama)</span>
+            </label>
+            <a
+              href="https://console.groq.com/keys"
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[10px] text-[#A1A1A1] hover:text-white inline-flex items-center gap-1 shrink-0"
+            >
+              <span>Groq Console</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="font-mono text-[10.5px] text-[#888888]">
+            Server-Status:{' '}
+            {serverGroqConfigured === null ? (
+              'Prüfe…'
+            ) : serverGroqConfigured ? (
+              <span className="text-emerald-300">GROQ_API_KEY auf Server konfiguriert ✓</span>
+            ) : (
+              <span className="text-[#A1A1A1]">Kein Server-Key gesetzt (BYOK unten möglich)</span>
             )}
           </div>
           <input
-            ref={logoInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => handleBrandFile(e.target.files?.[0], 'logo')}
+            type="password"
+            value={groqKeyInput}
+            onChange={(e) => setGroqKeyInput(e.target.value)}
+            placeholder="gsk_... (optional, falls nicht in Vercel gesetzt)"
+            className="w-full rounded-[8px] bg-black border border-white/[0.14] focus:border-white/45 px-3 py-2 text-[12px] text-white outline-none font-mono"
           />
+        </div>
+
+        {/* Optional Gemini API Key Input */}
+        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-[11.5px] font-medium text-[#EDEDED] flex items-center gap-1.5">
+              <KeyRound className="w-3.5 h-3.5 text-[#EDEDED]" />
+              <span>Google Gemini API-Schlüssel (Optional BYOK)</span>
+            </label>
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+              className="font-mono text-[10px] text-[#A1A1A1] hover:text-white inline-flex items-center gap-1"
+            >
+              <span>AI Studio</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
           <input
-            ref={bannerInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => handleBrandFile(e.target.files?.[0], 'banner')}
+            type="password"
+            value={geminiKeyInput}
+            onChange={(e) => setGeminiKeyInput(e.target.value)}
+            placeholder="AIza... (bleibt lokal im Browser)"
+            className="w-full rounded-[8px] bg-black border border-white/[0.14] focus:border-white/45 px-3 py-2 text-[12px] text-white outline-none font-mono"
           />
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => logoInputRef.current?.click()}
-              className="vercel-btn-secondary rounded-[8px] h-9 px-2.5 text-[11.5px] flex items-center justify-center gap-1.5"
-            >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>{logoUrl ? 'Logo ändern' : 'Eigenes Logo'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => bannerInputRef.current?.click()}
-              className="vercel-btn-secondary rounded-[8px] h-9 px-2.5 text-[11.5px] flex items-center justify-center gap-1.5"
-            >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
-              <span>{bannerUrl ? 'Banner ändern' : 'Eigenes Banner'}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Vercel Deployment Environment Keys Guide */}
-        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] p-3 space-y-2">
-          <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-            Vercel · Environment Variables
-          </div>
-          <div className="space-y-1 font-mono text-[10.5px] text-[#A1A1A1]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-emerald-300">BLOB_READ_WRITE_TOKEN</span>
-              <span>Cloud Sync Aktiv ✓</span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-emerald-300">STRIPE_SECRET_KEY</span>
-              <span>Stripe Aktiv ✓</span>
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-white">BREVO_API_KEY / RESEND_API_KEY</span>
-              <span>Gratis E-Mail-Codes</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Desktop Tactile Cursor Preference */}
-        <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.10] px-3 py-2.5 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[12px] font-medium text-[#EDEDED]">Tactile Cursor Ring</div>
-            <div className="text-[10.5px] text-[#888888]">Subtiler Desktop-Fokusring</div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={cursorLensEnabled}
-            onClick={() => setCursorLensEnabled(!cursorLensEnabled)}
-            className={`w-10 h-5 rounded-full p-0.5 transition shrink-0 ${
-              cursorLensEnabled ? 'bg-white' : 'bg-white/15'
-            }`}
-          >
-            <span
-              className={`block w-4 h-4 rounded-full transition-transform ${
-                cursorLensEnabled ? 'translate-x-5 bg-black' : 'translate-x-0 bg-white/70'
-              }`}
-            />
-          </button>
         </div>
 
         {statusMsg && (
-          <div className="rounded-[8px] bg-white/[0.06] border border-white/20 px-3 py-2 text-[11px] text-[#EDEDED] flex items-center gap-2">
+          <div className="rounded-[8px] bg-white/[0.06] border border-white/20 px-3 py-2 text-[11.5px] text-[#EDEDED] flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{statusMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="rounded-[8px] bg-white/[0.05] border border-white/25 px-3 py-2 text-[11px] text-[#EDEDED]">
+          <div className="rounded-[8px] bg-rose-500/15 border border-rose-400/35 px-3 py-2 text-[11.5px] text-rose-200">
             {errorMsg}
           </div>
         )}
@@ -278,12 +256,12 @@ export const ApiSettingsModal: React.FC = () => {
             Schließen
           </button>
           <button
-            onClick={handleTestAndSave}
+            onClick={handleSaveAndTest}
             disabled={testing}
             className="rounded-[8px] px-4 h-9 studio-btn-primary text-[12px] font-semibold flex items-center gap-1.5 transition disabled:opacity-50"
           >
             {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{apiKeyInput.trim() ? 'Testen & Verbinden' : 'Lokale Engine nutzen'}</span>
+            <span>Speichern &amp; aktivieren</span>
           </button>
         </div>
       </motion.div>

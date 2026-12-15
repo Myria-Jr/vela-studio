@@ -26,7 +26,6 @@ import { FilmstripIcon, FrameMatchIcon } from '../ui/StudioIcons';
 export const ProjectHubView: React.FC = () => {
   const { t } = useI18n();
   const currentUser = useEditorStore((s) => s.currentUser);
-  const currentPlan = useEditorStore((s) => s.currentPlan);
   const setPricingModalOpen = useEditorStore((s) => s.setPricingModalOpen);
   const savedProjects = useEditorStore((s) => s.savedProjects);
   const styleVault = useEditorStore((s) => s.styleVault);
@@ -125,7 +124,7 @@ export const ProjectHubView: React.FC = () => {
               onClick={() => setPricingModalOpen(true)}
               className="vercel-btn-secondary rounded-[8px] px-2.5 h-9 font-mono text-[10.5px] uppercase tracking-wider text-white whitespace-nowrap shrink-0"
             >
-              {currentPlan}
+              Open Beta
             </button>
             {currentUser && (
               <button
@@ -201,13 +200,13 @@ export const ProjectHubView: React.FC = () => {
           <div className="space-y-1.5 max-w-xl min-w-0">
             <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] uppercase tracking-wider text-[#888888]">
               <FilmstripIcon className="w-3.5 h-3.5 text-white shrink-0" />
-              <span>Persistent Local Workspace · IndexedDB Auto-Save</span>
+              <span>Lokaler Browser-Workspace · IndexedDB</span>
             </span>
             <h1 className="text-2xl sm:text-3xl font-semibold text-white tracking-[-0.03em]">
-              Welcome back{currentUser?.name ? `, ${currentUser.name}` : ''}.
+              Willkommen{currentUser?.name ? `, ${currentUser.name}` : ''}.
             </h1>
             <p className="text-[13.5px] text-[#888888] leading-relaxed">
-              Importiere Videos, Bilder und Musik direkt für die Gemini Schnitt-Bridge oder öffne ein bestehendes Projekt.
+              Lade Videos, Bilder und Musik direkt in den lokalen Browser-Editor oder öffne ein bestehendes Projekt.
             </p>
           </div>
 

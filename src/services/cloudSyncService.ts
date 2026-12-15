@@ -1,4 +1,4 @@
-import type { PlanTier, BillingInterval } from '../billing/plans';
+import type { PlanTier } from '../billing/plans';
 import type { SavedProjectSummary, UserPreferences } from '../types/authAndProjects';
 import type { StyleDNABlueprint } from '../types/edl';
 
@@ -11,7 +11,7 @@ export interface CloudWorkspacePayload {
   styleVault: StyleDNABlueprint[];
   preferences: UserPreferences;
   currentPlan: PlanTier;
-  billingInterval: BillingInterval;
+  billingInterval?: string;
 }
 
 export function resolveApiBase(): string {

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Cpu, Download, FileJson, Loader2, X, Zap } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cpu, Download, FileJson, Loader2, X, Zap } from 'lucide-react';
 import { canExportSpec } from '../billing/plans';
 import { ASPECT_RATIO_DIMENSIONS } from '../constants/presets';
 import { ExportProgress, exportTimelineToMp4, getTimelineDuration } from '../engine/exporter';
@@ -10,7 +10,8 @@ import { RenderJobPanel } from './studio/RenderJobPanel';
 import { FilmstripIcon } from './ui/StudioIcons';
 
 export const ExportModal: React.FC = () => {
-  const { lang, t } = useI18n();
+  const { lang } = useI18n();
+  const isDe = lang === 'de';
   const isOpen = useEditorStore((s) => s.isExportModalOpen);
   const setOpen = useEditorStore((s) => s.setExportModalOpen);
   const currentPlan = useEditorStore((s) => s.currentPlan);
@@ -30,10 +31,11 @@ export const ExportModal: React.FC = () => {
   const startFfmpegRender = useEditorStore((s) => s.startFfmpegRender);
 
   const [engineMode, setEngineMode] = useState<'ffmpeg' | 'webcodecs'>('ffmpeg');
-  const [quality, setQuality] = useState<'720p' | '1080p' | '4k'>('1080p');
+  const [quality, setQuality] = useState<'720p' | '1080p'>('1080p');
   const [fps, setFps] = useState<24 | 30 | 60>(30);
   const [rendering, setRendering] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [resultUrl, setResultUrl] = useState<{ url: string; filename: string; blob: Blob } | null>(
     null
   );
@@ -44,8 +46,19 @@ export const ExportModal: React.FC = () => {
   const dims = ASPECT_RATIO_DIMENSIONS[aspectRatio];
   const duration = getTimelineDuration(tracks);
   const isFfmpegBusy = renderJob.status === 'loading' || renderJob.status === 'rendering';
+  const mainClips = tracks.find((t) => t.type === 'video-main')?.clips || [];
 
   const handleStartRender = async () => {
+    setExportError(null);
+    if (mainClips.length === 0 || duration <= 0.1) {
+      setExportError(
+        isDe
+          ? 'Bitte lade zuerst ein Video in die Timeline, bevor du exportierst.'
+          : 'Please add a video clip to the timeline before exporting.'
+      );
+      return;
+    }
+
     const exportGate = canExportSpec(currentPlan, quality, fps);
     if (!exportGate.allowed) {
       setPricingModalOpen(true);
@@ -56,21 +69,20 @@ export const ExportModal: React.FC = () => {
       return;
     }
 
-    const webQuality: '720p' | '1080p' = quality === '720p' ? '720p' : '1080p';
     setRendering(true);
     setResultUrl(null);
     setSavedPath(null);
     setProgress({
       phase: 'preparing',
       progressPct: 4,
-      detail: 'Initializing WebCodecs & MP4 Muxer...',
+      detail: 'Initialisiere WebCodecs & MP4-Muxer…',
     });
     try {
       const res = await exportTimelineToMp4(
         tracks,
         mediaAssets,
         aspectRatio,
-        webQuality,
+        quality,
         masterVolume,
         (p) => setProgress(p),
         {
@@ -83,8 +95,9 @@ export const ExportModal: React.FC = () => {
       const url = URL.createObjectURL(res.blob);
       setResultUrl({ url, filename: res.filename, blob: res.blob });
     } catch (err) {
-      console.error('Export failed:', err);
-      setProgress({ phase: 'done', progressPct: 0, detail: 'Export encountered an error.' });
+      const msg = err instanceof Error ? err.message : 'Export fehlgeschlagen.';
+      setExportError(msg);
+      setProgress({ phase: 'done', progressPct: 0, detail: 'Export abgebrochen.' });
     } finally {
       setRendering(false);
     }
@@ -134,7 +147,7 @@ export const ExportModal: React.FC = () => {
         initial={{ opacity: 0, scale: 0.96 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-        className="liquid-glass-elevated rounded-[14px] w-full max-w-md p-5 space-y-4"
+        className="liquid-glass-elevated rounded-[14px] w-full max-w-md max-h-[90dvh] overflow-y-auto p-5 space-y-4"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -143,10 +156,10 @@ export const ExportModal: React.FC = () => {
             </div>
             <div className="min-w-0">
               <h2 className="text-[14px] font-semibold text-[#EDEDED] truncate">
-                Export Master MP4
+                {isDe ? 'MP4 lokal exportieren' : 'Export Local MP4'}
               </h2>
               <p className="font-mono text-[10.5px] text-[#888888] truncate tabular-timecode">
-                {aspectRatio} ({dims.label}) · {duration.toFixed(1)}s
+                {aspectRatio} ({dims.label}) · {duration.toFixed(1)}s · {isDe ? 'Kein Wasserzeichen' : 'No watermark'}
               </p>
             </div>
           </div>
@@ -176,10 +189,10 @@ export const ExportModal: React.FC = () => {
             >
               <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#EDEDED]">
                 <Cpu className="w-3.5 h-3.5 shrink-0" />
-                <span>FFmpeg Engine</span>
+                <span>FFmpeg.wasm</span>
               </div>
               <div className="text-[10px] text-[#888888] mt-0.5 leading-snug">
-                H.264 + libass Subs + Sidechain-Ducking (-14 LUFS)
+                Single-Threaded Core · H.264 + libass + Ducking
               </div>
             </button>
 
@@ -197,7 +210,7 @@ export const ExportModal: React.FC = () => {
                 <span>WebCodecs Fast</span>
               </div>
               <div className="text-[10px] text-[#888888] mt-0.5 leading-snug">
-                Schneller Browser-Canvas-Direktexport
+                Direkter Browser-Canvas-Export
               </div>
             </button>
           </div>
@@ -207,32 +220,38 @@ export const ExportModal: React.FC = () => {
         <div className="space-y-2.5">
           <div className="space-y-1">
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
-              {lang === 'de' ? 'Auflösung' : 'Resolution'}
+              {isDe ? 'Auflösung (Browser-Lokal)' : 'Resolution (Local Browser)'}
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              {(['720p', '1080p', '4k'] as const).map((q) => {
-                const gate = canExportSpec(currentPlan, q, 30);
-                return (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => {
-                      if (!gate.allowed) {
-                        setPricingModalOpen(true);
-                        return;
-                      }
-                      setQuality(q);
-                    }}
-                    className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition ${
-                      quality === q
-                        ? 'studio-btn-primary font-semibold'
-                        : 'vercel-btn-secondary text-[#A1A1A1]'
-                    }`}
-                  >
-                    {q === '4k' ? `4K${!gate.allowed ? ' (Pro)' : ''}` : q}
-                  </button>
-                );
-              })}
+              {(['720p', '1080p'] as const).map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setQuality(q)}
+                  className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition ${
+                    quality === q
+                      ? 'studio-btn-primary font-semibold'
+                      : 'vercel-btn-secondary text-[#A1A1A1]'
+                  }`}
+                >
+                  {q}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setPricingModalOpen(true);
+                }}
+                title={
+                  isDe
+                    ? '4K Cloud-Rendering befindet sich in Entwicklung (Pro)'
+                    : '4K cloud rendering is planned for Pro'
+                }
+                className="rounded-[8px] h-9 text-[10.5px] font-mono border border-white/[0.08] bg-[#060607] text-[#666666] hover:text-[#A1A1A1] transition"
+              >
+                4K (Pro · Bald)
+              </button>
             </div>
           </div>
 
@@ -241,40 +260,43 @@ export const ExportModal: React.FC = () => {
               Framerate
             </div>
             <div className="grid grid-cols-3 gap-1.5">
-              {([24, 30, 60] as const).map((f) => {
-                const gate = canExportSpec(currentPlan, quality, f);
-                return (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => {
-                      if (!gate.allowed) {
-                        setPricingModalOpen(true);
-                        return;
-                      }
-                      setFps(f);
-                    }}
-                    className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition tabular-timecode ${
-                      fps === f
-                        ? 'studio-btn-primary font-semibold'
-                        : 'vercel-btn-secondary text-[#A1A1A1]'
-                    }`}
-                  >
-                    {f} fps{!gate.allowed ? ` (${gate.requiredTier.toUpperCase()})` : ''}
-                  </button>
-                );
-              })}
+              {([24, 30, 60] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setFps(f)}
+                  className={`rounded-[8px] h-9 text-[11.5px] font-mono border transition tabular-timecode ${
+                    fps === f
+                      ? 'studio-btn-primary font-semibold'
+                      : 'vercel-btn-secondary text-[#A1A1A1]'
+                  }`}
+                >
+                  {f} fps
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
-        {engineMode === 'ffmpeg' && duration > 420 && !window.velaDesktop?.isDesktop && (
-          <div className="rounded-[10px] bg-white/[0.04] border border-white/[0.12] px-3 py-2 text-[11px] text-[#A1A1A1]">
-            Hinweis: Lange Videos (&gt;7 Min.) rendern in der Vela Windows-App (.exe) mit nativem FFmpeg deutlich schneller als im Browser-WASM.
-          </div>
-        )}
+        {/* Honest Browser-RAM Advisory */}
+        <div className="rounded-[10px] bg-white/[0.03] border border-white/[0.09] px-3 py-2 text-[11px] text-[#888888] leading-relaxed">
+          {duration > 300
+            ? isDe
+              ? `Hinweis: Dein Schnitt ist ${(duration / 60).toFixed(1)} Min. lang. Browser-FFmpeg.wasm arbeitet im Tab-Arbeitsspeicher (~2 GB Limit) — für über 5 Min. empfiehlt sich 720p oder Aufteilung in kürzere Clips.`
+              : `Note: Timeline is ${(duration / 60).toFixed(1)} min. In-browser FFmpeg.wasm shares tab RAM — 720p is safer above 5 minutes.`
+            : isDe
+            ? 'FFmpeg.wasm verarbeitet dein Video komplett lokal im Browser-Speicher (ideal bis ca. 5 Min. bei 720p/1080p).'
+            : 'FFmpeg.wasm processes your video 100% locally in browser memory (ideal up to ~5 min at 720p/1080p).'}
+        </div>
 
         {engineMode === 'ffmpeg' && <RenderJobPanel />}
+
+        {exportError && (
+          <div className="rounded-[10px] bg-rose-500/15 border border-rose-400/35 px-3 py-2.5 text-[11.5px] text-rose-200 flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{exportError}</span>
+          </div>
+        )}
 
         {engineMode === 'webcodecs' && progress && (
           <div className="rounded-[10px] bg-[#0A0A0A] border border-white/[0.12] p-3 space-y-2">

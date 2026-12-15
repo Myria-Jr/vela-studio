@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUp, Loader2, Lock, Paperclip } from 'lucide-react';
-import { STUDIO_MODELS, canUseModel } from '../../billing/plans';
+import { ArrowUp, Loader2, Paperclip } from 'lucide-react';
+import { STUDIO_MODELS, StudioEngineModelId } from '../../billing/plans';
 import { useI18n } from '../../i18n/useI18n';
 import { useEditorStore } from '../../store/useEditorStore';
 import { AttachmentChip } from './AttachmentChip';
@@ -8,36 +8,36 @@ import { AttachmentChip } from './AttachmentChip';
 const QUICK_DIRECTIONS = {
   de: [
     {
-      label: 'Pausen + Untertitel',
+      label: 'Pausen + Transkript-Subs',
       prompt:
-        'Schneide alle Sprechpausen sauber mit Polster raus und erstelle wortgenaue TikTok-Untertitel zum Gesagten.',
+        'Schneide alle Sprechpausen sauber heraus und erzeuge Untertitel aus dem echten Transkript.',
     },
     {
-      label: 'Bilder & Visuals',
+      label: 'Bilder & Einblendungen',
       prompt:
-        'Platziere meine hochgeladenen Bilder passend zum Satz, generiere ein passendes Studio-Bild bei 5s und setze ein Intro an den Anfang.',
+        'Platziere meine hochgeladenen Bilder an passenden Stellen auf der Overlay-Spur.',
     },
     {
-      label: '2x Speed + Musik',
+      label: '2x Speed + Audio-Mix',
       prompt:
-        'Mach von 4s bis 8s 2x Speed mit Zoom-In-Animation, hebe meine Stimme hervor und senke Musik automatisch beim Sprechen ab.',
+        'Mach von 4s bis 8s 2x Speed mit Zoom-In, hebe die Stimme hervor und senke Musik beim Sprechen ab.',
     },
   ],
   en: [
     {
-      label: 'Trims + Subtitles',
+      label: 'Trims + Transcript Subs',
       prompt:
-        'Remove all silent pauses cleanly with breath padding and generate word-synced subtitles.',
+        'Remove all silent pauses cleanly with breath padding and generate captions from the real transcript.',
     },
     {
-      label: 'Images & Visuals',
+      label: 'Image Overlays',
       prompt:
-        'Place uploaded images at matching spoken sentences, generate a studio visual at 5s, and add a clean Intro at the start.',
+        'Place my uploaded images on the overlay track at matching timestamps.',
     },
     {
-      label: '2x Speed + Music',
+      label: '2x Speed + Audio Mix',
       prompt:
-        'Set 2x speed from 4s to 8s with zoom-in animation, boost voice clarity, and duck music automatically beneath speech.',
+        'Set 2x speed from 4s to 8s with zoom-in, boost voice clarity, and duck music beneath speech.',
     },
   ],
 };
@@ -50,7 +50,6 @@ export const ChatComposer: React.FC = () => {
   const cycleChatAttachmentRole = useEditorStore((s) => s.cycleChatAttachmentRole);
   const runCutBridge = useEditorStore((s) => s.runCutBridge);
   const isAiExecuting = useEditorStore((s) => s.isAiExecuting);
-  const currentPlan = useEditorStore((s) => s.currentPlan);
   const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
   const setSelectedEngineModel = useEditorStore((s) => s.setSelectedEngineModel);
 
@@ -118,7 +117,7 @@ export const ChatComposer: React.FC = () => {
       onDrop={handleDrop}
       className="p-3 border-t border-white/[0.08] bg-[#050505] shrink-0 space-y-2"
     >
-      {/* Quick Command Chips (full width wrapping, zero overlap) */}
+      {/* Quick Command Chips */}
       <div className="flex flex-wrap items-center gap-1.5 w-full">
         {chips.map((q) => (
           <button
@@ -142,28 +141,22 @@ export const ChatComposer: React.FC = () => {
             : 'border-white/[0.14] focus-within:border-white/[0.34]'
         }`}
       >
-        {/* Dedicated Engine Model Bar */}
+        {/* Dedicated Modular Engine Bar */}
         <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/[0.07]">
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#666666] whitespace-nowrap">
-            {lang === 'de' ? 'ENGINE-MODELL' : 'ENGINE MODEL'}
+            {lang === 'de' ? 'KI-PROVIDER' : 'AI PROVIDER'}
           </span>
           <select
-            aria-label="Select Vela Model"
+            aria-label="Select AI Provider"
             value={selectedEngineModel}
-            onChange={(e) =>
-              setSelectedEngineModel(e.target.value as typeof selectedEngineModel)
-            }
+            onChange={(e) => setSelectedEngineModel(e.target.value as StudioEngineModelId)}
             className="h-7 rounded-[7px] bg-[#111111] border border-white/[0.14] px-2 font-mono text-[10.5px] text-white outline-none shrink-0"
           >
-            {STUDIO_MODELS.map((m) => {
-              const unlocked = canUseModel(currentPlan, m.id);
-              return (
-                <option key={m.id} value={m.id} className="bg-[#0A0A0A] text-white">
-                  {m.label}
-                  {!unlocked ? ` (${m.tier.toUpperCase()})` : ''}
-                </option>
-              );
-            })}
+            {STUDIO_MODELS.map((m) => (
+              <option key={m.id} value={m.id} className="bg-[#0A0A0A] text-white">
+                {m.label}
+              </option>
+            ))}
           </select>
         </div>
 
@@ -208,8 +201,8 @@ export const ChatComposer: React.FC = () => {
           }}
           placeholder={
             lang === 'de'
-              ? 'Video, Bilder & Musik anhängen oder Schnitt-Anweisung eingeben…'
-              : 'Attach video, images & music or describe the exact cut…'
+              ? 'Video, Bilder & Musik laden oder Schnitt-Anweisung eingeben…'
+              : 'Attach video, images & music or describe your cut…'
           }
           className="w-full bg-transparent text-[12.5px] text-[#EDEDED] placeholder-[#666666] resize-none outline-none leading-relaxed px-1"
         />
@@ -233,8 +226,6 @@ export const ChatComposer: React.FC = () => {
           >
             {isAiExecuting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : !canUseModel(currentPlan, selectedEngineModel) ? (
-              <Lock className="w-3.5 h-3.5" />
             ) : (
               <ArrowUp className="w-3.5 h-3.5" />
             )}

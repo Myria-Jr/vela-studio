@@ -67,11 +67,18 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
   const setAiSubMode = useEditorStore((s) => s.setAiSubMode);
   const aiMessages = useEditorStore((s) => s.aiMessages);
   const isAiExecuting = useEditorStore((s) => s.isAiExecuting);
-  const liveChecklist = useEditorStore((s) => s.liveChecklist);
   const runAiDirectorPrompt = useEditorStore((s) => s.runAiDirectorPrompt);
   const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const cutPlansById = useEditorStore((s) => s.cutPlansById);
   const geminiConfig = useEditorStore((s) => s.geminiConfig);
+  const selectedEngineModel = useEditorStore((s) => s.selectedEngineModel);
+  const pipelineStages = useEditorStore((s) => s.pipelineStages);
+  const pipelineProgressPct = useEditorStore((s) => s.pipelineProgressPct);
+  const mediaUploadError = useEditorStore((s) => s.mediaUploadError);
+  const clearMediaUploadError = useEditorStore((s) => s.clearMediaUploadError);
+  const missingKeyPrompt = useEditorStore((s) => s.missingKeyPrompt);
+  const retryLastWithLocalDsp = useEditorStore((s) => s.retryLastWithLocalDsp);
+  const clearMissingKeyPrompt = useEditorStore((s) => s.clearMissingKeyPrompt);
   const setApiModalOpen = useEditorStore((s) => s.setApiModalOpen);
 
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
@@ -187,13 +194,17 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                  geminiConfig.connected ? 'bg-emerald-400' : 'bg-white/60'
+                  selectedEngineModel !== 'local-dsp' || geminiConfig.connected
+                    ? 'bg-emerald-400'
+                    : 'bg-white/60'
                 }`}
               />
               <span className="truncate">
-                {geminiConfig.connected
-                  ? 'Cloud Engine · FFmpeg Ready'
-                  : 'Vela Drift 1.0 · Lokal bereit'}
+                {selectedEngineModel === 'groq-cloud'
+                  ? 'Groq Whisper+Llama · FFmpeg.wasm'
+                  : selectedEngineModel === 'gemini-byok'
+                  ? 'Gemini API · FFmpeg.wasm'
+                  : 'Lokale Audio-DSP · FFmpeg.wasm'}
               </span>
             </button>
           </div>
@@ -349,27 +360,121 @@ export const StudioDirectorSheet: React.FC<StudioDirectorSheetProps> = ({
                 );
               })}
 
-              {isAiExecuting && liveChecklist.length > 0 && (
-                <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.16] p-3 space-y-1.5">
-                  <div className="text-[11.5px] font-semibold text-white flex items-center gap-1.5">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                    <span>Erstelle Schnittplan…</span>
+              {isAiExecuting && (
+                <div className="rounded-[12px] bg-[#0A0A0A] border border-white/[0.16] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-white">
+                    <span className="flex items-center gap-1.5">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                      <span>Verarbeitungspipeline</span>
+                    </span>
+                    <span className="font-mono text-[10.5px] tabular-timecode">
+                      {Math.round(pipelineProgressPct)}%
+                    </span>
                   </div>
-                  {liveChecklist.map((step) => (
+                  <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                     <div
-                      key={step.id}
-                      className="flex items-center gap-2 text-[11px] text-[#A1A1A1]"
-                    >
-                      {step.status === 'done' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
-                      ) : step.status === 'running' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-white shrink-0" />
-                      ) : (
-                        <span className="w-3.5 h-3.5 rounded-full border border-white/25 inline-block shrink-0" />
-                      )}
-                      <span>{step.label}</span>
+                      className="h-full bg-white transition-all duration-200"
+                      style={{ width: `${Math.max(5, pipelineProgressPct)}%` }}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    {pipelineStages.map((st, idx) => (
+                      <div key={st.key} className="flex items-start gap-2 text-[11px]">
+                        {st.status === 'done' || st.status === 'skipped' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                        ) : st.status === 'running' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-white shrink-0 mt-0.5" />
+                        ) : st.status === 'error' ? (
+                          <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                        ) : (
+                          <span className="w-3.5 h-3.5 rounded-full border border-white/25 inline-block shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0">
+                          <span className="text-[#EDEDED] font-medium">
+                            {idx + 1}. {st.label}
+                          </span>
+                          <span className="text-[#888888] ml-1.5">— {st.detail}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {!isAiExecuting &&
+                pipelineStages.some((st) => st.status === 'done' || st.status === 'error') && (
+                  <div className="rounded-[12px] bg-[#080809] border border-white/[0.10] p-3 space-y-1.5">
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#888888]">
+                      Pipeline-Status (Audio → Transkript → Schnitt → Render)
                     </div>
-                  ))}
+                    <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+                      {pipelineStages.map((st, idx) => (
+                        <div
+                          key={st.key}
+                          className="rounded-[8px] bg-black border border-white/[0.08] px-2 py-1.5 flex items-center gap-1.5 min-w-0"
+                        >
+                          {st.status === 'done' ? (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                          ) : st.status === 'running' ? (
+                            <Loader2 className="w-3 h-3 animate-spin text-white shrink-0" />
+                          ) : st.status === 'error' ? (
+                            <AlertCircle className="w-3 h-3 text-rose-400 shrink-0" />
+                          ) : (
+                            <span className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0" />
+                          )}
+                          <span className="text-[#D4D4D8] truncate">
+                            {idx + 1}. {st.label}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              {mediaUploadError && (
+                <div className="rounded-[12px] bg-rose-500/15 border border-rose-400/35 p-3 text-[11.5px] text-rose-200 flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{mediaUploadError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={clearMediaUploadError}
+                    aria-label="Hinweis schließen"
+                    className="text-rose-200 hover:text-white shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {missingKeyPrompt && (
+                <div className="rounded-[12px] bg-[#111114] border border-white/25 p-3.5 space-y-2.5">
+                  <div className="text-[12px] font-semibold text-white">
+                    Kein Server- oder Browser-API-Schlüssel hinterlegt
+                  </div>
+                  <p className="text-[11.5px] text-[#A1A1A1] leading-relaxed">
+                    {missingKeyPrompt.message}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearMissingKeyPrompt();
+                        setApiModalOpen(true);
+                      }}
+                      className="studio-btn-primary rounded-[8px] px-3 h-8 text-[11.5px] font-semibold"
+                    >
+                      API-Key eingeben
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => retryLastWithLocalDsp()}
+                      className="vercel-btn-secondary rounded-[8px] px-3 h-8 text-[11.5px] font-medium text-white"
+                    >
+                      Mit lokaler Audio-DSP fortfahren
+                    </button>
+                  </div>
                 </div>
               )}
 

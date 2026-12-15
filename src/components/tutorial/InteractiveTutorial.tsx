@@ -18,29 +18,29 @@ export const InteractiveTutorial: React.FC = () => {
   const STEPS = [
     {
       id: 'upload',
-      title: isDe ? '1. Alles direkt reinziehen' : '1. Drop your media in',
+      title: isDe ? '1. Video & Dateien laden' : '1. Load your media',
       subtitle: isDe ? 'Schritt 1 von 3' : 'Step 1 of 3',
       description: isDe
-        ? 'Lade dein Hauptvideo, mehrere Bilder und Musik einfach über „Video / Bild / Musik“ in die Studio Konsole.'
-        : 'Attach your main video, multiple images, and background music straight inside Studio Console.',
+        ? 'Lade dein Video (ideal bis ca. 5 Min. / 1080p für den lokalen Browser-Schnitt), Bilder oder Musik direkt in die Studio Konsole.'
+        : 'Load your video (best up to ~5 min / 1080p for local browser editing), images, or music straight inside Studio Console.',
       icon: Upload,
     },
     {
       id: 'direct',
-      title: isDe ? '2. Ablauf beschreiben oder Stil wählen' : '2. Describe or match a cut',
+      title: isDe ? '2. Audio analysieren & Schnitte planen' : '2. Analyze & plan cuts',
       subtitle: isDe ? 'Schritt 2 von 3' : 'Step 2 of 3',
       description: isDe
-        ? 'Schreibe z. B. „Pausen raus, von 4s bis 8s 2x Speed, Bilder zum Satz einblenden“ oder übernimm im Tab „Referenz-Cut“ ein Vorbild-Video mit einem Klick.'
-        : 'Type natural instructions like “Remove pauses, 2x speed 4s–8s, place images at matching sentences” or copy any reference clip in one click.',
+        ? 'Wähle Groq Whisper + Llama, deinen Gemini-Key oder Lokale Audio-DSP. Jeder Schnitt-Schritt wird transparent angezeigt (Audio extrahieren → Transkribieren → Schnitte planen).'
+        : 'Choose Groq Whisper + Llama, your Gemini key, or Local Audio DSP. Every stage renders transparently before modifying your timeline.',
       icon: FrameMatchIcon,
     },
     {
       id: 'export',
-      title: isDe ? '3. Prüfen & in 4K exportieren' : '3. Fine-tune & export MP4',
+      title: isDe ? '3. Timeline prüfen & lokal exportieren' : '3. Inspect & export locally',
       subtitle: isDe ? 'Schritt 3 von 3' : 'Step 3 of 3',
       description: isDe
-        ? 'Jeder Schnitt liegt sauber in der Timeline. Über „Export MP4“ renderst du dein fertiges Video ohne Wasserzeichen — im Konto bleiben alle Projekte geräteübergreifend synchron.'
-        : 'Every edit lands cleanly on the timeline. Render clean MP4 masters anytime and keep your projects synced across devices.',
+        ? 'Passe Schnitte bei Bedarf manuell in der Timeline an und rendere dein MP4 (720p / 1080p) ohne Wasserzeichen lokal per FFmpeg.wasm im Browser.'
+        : 'Tweak any clip in the timeline and export watermark-free 720p/1080p MP4 masters locally via FFmpeg.wasm in your browser.',
       icon: Sliders,
     },
   ];
