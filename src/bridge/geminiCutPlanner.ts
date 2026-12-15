@@ -16,7 +16,7 @@ import { analyzeVideoVision, type VisionAnalysisResult } from '../engine/visionA
 import { resolveApiBase } from '../services/cloudSyncService.ts';
 import type { MediaAsset } from '../types/editor.ts';
 import type { GeminiConfig } from '../types/edl.ts';
-import { extractMonoMp3Base64 } from './audioExtractor.ts';
+import { extractMono16kFloat32, extractMonoMp3Base64 } from './audioExtractor.ts';
 import type { BridgeAssetRef, CutPlan, CutPlanTranscriptLine } from './cutPlan.types.ts';
 import { transcribeAudioWithGemini } from './speechTranscriber.ts';
 
@@ -48,6 +48,10 @@ export interface PlanCutRequest {
   previousPlan?: CutPlan | null;
   geminiConfig: GeminiConfig;
   selectedModel?: StudioEngineModelId;
+  sttMode?: 'whisper-onnx' | 'groq-whisper';
+  hfToken?: string;
+  language?: 'de' | 'en';
+  captionHighlightColor?: string;
   allowHook?: boolean;
   onProgress?: (pct: number, stage: string) => void;
   onModelProgress?: (p: VelaModelLoadProgress) => void;
@@ -261,9 +265,25 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   });
   const vision = await analyzeVideoVision(req.mainAsset);
 
+  const sttMode = req.sttMode || 'whisper-onnx';
+  const useLocalWhisperOnnx =
+    chosenEngine === 'vela-v5-onnx' &&
+    sttMode === 'whisper-onnx' &&
+    !(req.mainAsset.transcriptSegments?.length) &&
+    typeof window !== 'undefined' &&
+    typeof Worker !== 'undefined';
+
   const needsCloudAudio =
-    (chosenEngine === 'groq-cloud' || chosenEngine === 'vela-v5-onnx') &&
+    (chosenEngine === 'groq-cloud' || (chosenEngine === 'vela-v5-onnx' && !useLocalWhisperOnnx)) &&
     !(req.mainAsset.transcriptSegments?.length);
+
+  let localPcm16k: Float32Array | null = null;
+  if (useLocalWhisperOnnx) {
+    localPcm16k = await extractMono16kFloat32(req.mainAsset, (msg) => {
+      req.onStageEvent?.('extract', 'running', msg, 18);
+    });
+  }
+
   const extracted = needsCloudAudio
     ? await extractMonoMp3Base64(req.mainAsset, (msg) => {
         req.onStageEvent?.('extract', 'running', msg, 20);
@@ -272,9 +292,11 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
         wavBase64: null,
         mimeType: 'audio/mpeg',
         durationSec: req.mainAsset.duration,
-        byteLength: 0,
+        byteLength: localPcm16k ? localPcm16k.byteLength : 0,
         method: 'webaudio' as const,
-        note: `${dsp.speechSegments.length} Sprachblöcke lokal gemessen`,
+        note: localPcm16k
+          ? `Mono 16 kHz PCM extrahiert (${(localPcm16k.length / 16000).toFixed(1)}s)`
+          : `${dsp.speechSegments.length} Sprachblöcke lokal gemessen`,
       };
 
   req.onStageEvent?.(
@@ -285,10 +307,10 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   );
 
   // -------------------------------------------------------------------------
-  // STAGE 2: Transkribieren (Groq Whisper / Gemini STT / Übersprungen offline)
+  // STAGE 2: Transkribieren (Lokal Whisper ONNX im Worker ODER optional Groq Whisper STT)
   // -------------------------------------------------------------------------
   let transcript: TranscriptData = {
-    language: 'de',
+    language: req.language || 'de',
     source: 'none',
     segments: [],
   };
@@ -296,7 +318,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
   const embeddedSegs = req.mainAsset.transcriptSegments || [];
   if (embeddedSegs.length > 0) {
     transcript = {
-      language: 'de',
+      language: req.language || 'de',
       source: 'embedded',
       segments: embeddedSegs.map((s) => ({
         start: s.start,
@@ -313,6 +335,45 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       'transcribe',
       'done',
       `${transcript.segments.length} bestehende Transkriptzeilen geladen`,
+      48
+    );
+  } else if (useLocalWhisperOnnx) {
+    if (!localPcm16k) {
+      throw new Error(
+        'Dieses Video enthält keine decodierbare Audiospur für die lokale Whisper-ONNX-Transkription.'
+      );
+    }
+    req.onStageEvent?.(
+      'transcribe',
+      'running',
+      'Lokal: Whisper ONNX (Web Worker) erstellt Wort-Timestamps…',
+      34
+    );
+    const { transcribeAudioInWorker } = await import('../workers/velaAiWorkerClient.ts');
+    const sttRes = await transcribeAudioInWorker({
+      audioFloat32: localPcm16k,
+      language: req.language || 'de',
+      hfToken: req.hfToken || req.geminiConfig.hfToken,
+      onProgress: (p) => {
+        req.onModelProgress?.(p);
+        const pct = Math.round(28 + (p.progress / 100) * 18);
+        req.onStageEvent?.(
+          'transcribe',
+          'running',
+          `Whisper ONNX (${Math.round(p.progress)}%)…`,
+          pct
+        );
+      },
+    });
+    transcript = {
+      language: sttRes.language,
+      source: 'embedded',
+      segments: sttRes.segments,
+    };
+    req.onStageEvent?.(
+      'transcribe',
+      'done',
+      `${transcript.segments.length} Sätze & Wort-Timestamps via Whisper ONNX erkannt`,
       48
     );
   } else if (chosenEngine === 'groq-cloud' || chosenEngine === 'vela-v5-onnx') {
@@ -407,6 +468,7 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
 
     const summary = await classifySegmentsWithVelaV5(transcript.segments, {
       userPrompt: req.prompt,
+      hfToken: req.hfToken || req.geminiConfig.hfToken,
       onModelProgress: (p) => {
         req.onModelProgress?.(p);
         const pct = Math.round(52 + (p.progress / 100) * 24);
@@ -436,7 +498,9 @@ export async function planCutWithBridge(req: PlanCutRequest): Promise<PlanCutRes
       88
     );
 
-    const plan = classifiedSegmentsToCutPlan(summary.segments, audioMeta, req.prompt);
+    const plan = classifiedSegmentsToCutPlan(summary.segments, audioMeta, req.prompt, {
+      captionHighlightColor: req.captionHighlightColor,
+    });
 
     req.onStageEvent?.(
       'plan',

@@ -115,6 +115,7 @@ export interface CutPlan {
   animations?: CutPlanAnimation[];
   captions: {
     presetId: CutCaptionPreset;
+    highlightColor?: string;
     lines: CutPlanCaptionLine[];
   };
   audio: CutPlanAudio;

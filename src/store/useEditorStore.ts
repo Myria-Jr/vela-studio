@@ -34,6 +34,8 @@ import {
   type VelaClassificationSummary,
   type VelaCutLabel,
 } from '../../lib/velaOnnxEngine';
+import { computeViralScore } from '../../lib/velaChatOrchestrator';
+import { useVelaSettingsStore } from './useVelaSettingsStore';
 import {
   createOverlayBannerAsset,
   createSpeed2xBadgeAsset,
@@ -362,6 +364,9 @@ export interface EditorState {
   markers: TimelineMarker[];
   audioClarityEnabled: boolean;
   autoDuckingEnabled: boolean;
+  enableLoudnorm: boolean;
+  enableSfxTransitions: boolean;
+  enableAnimatedCaptions: boolean;
 
   // Timeline UI
   activeTool: TimelineTool;
@@ -402,6 +407,7 @@ export interface EditorState {
     string,
     {
       summary: VelaClassificationSummary;
+      viralScore: { score: number; breakdown: string };
       mainAssetId: string;
       audioMeta: AudioAnalysisMeta;
       prompt: string;
@@ -575,6 +581,10 @@ export interface EditorState {
   removeMarker: (id: string) => void;
   setAudioClarityEnabled: (enabled: boolean) => void;
   setAutoDuckingEnabled: (enabled: boolean) => void;
+  setEnableLoudnorm: (enabled: boolean) => void;
+  setEnableSfxTransitions: (enabled: boolean) => void;
+  setEnableAnimatedCaptions: (enabled: boolean) => void;
+  toggle916AutoReframe: () => void;
   setTutorialOpen: (open: boolean) => void;
   completeTutorial: () => void;
   setHelpModalOpen: (open: boolean) => void;
@@ -635,6 +645,9 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   markers: [],
   audioClarityEnabled: true,
   autoDuckingEnabled: true,
+  enableLoudnorm: true,
+  enableSfxTransitions: true,
+  enableAnimatedCaptions: true,
 
   activeTool: 'select',
   zoomPxPerSec: 54,
@@ -1279,7 +1292,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   setActiveMobileSheet: (activeMobileSheet) => set({ activeMobileSheet }),
   setInspectorOpen: (isInspectorOpen) => set({ isInspectorOpen }),
   setAiSubMode: (aiSubMode) => set({ aiSubMode, isAiSheetOpen: true }),
-  setApiModalOpen: (isApiModalOpen) => set({ isApiModalOpen }),
+  setApiModalOpen: (isApiModalOpen) => {
+    set({ isApiModalOpen });
+    if (isApiModalOpen) {
+      useVelaSettingsStore.getState().openSettings('engine');
+    } else {
+      useVelaSettingsStore.getState().closeSettings();
+    }
+  },
   setExportModalOpen: (isExportModalOpen) => set({ isExportModalOpen }),
 
   setActiveTool: (activeTool) => set({ activeTool }),
@@ -2215,14 +2235,28 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     };
 
     try {
+      const velaSettings = useVelaSettingsStore.getState().settings;
+      const effectiveGroqKey =
+        velaSettings.groqApiKey.trim() || state.geminiConfig.groqApiKey || '';
+      const effectiveHfToken =
+        velaSettings.hfToken.trim() || state.geminiConfig.hfToken || '';
+
       const res = await planCutWithBridge({
         prompt,
         mainAsset,
         overlayAssets,
         musicAsset,
         previousPlan: state.activeCutPlan,
-        geminiConfig: state.geminiConfig,
+        geminiConfig: {
+          ...state.geminiConfig,
+          groqApiKey: effectiveGroqKey,
+          hfToken: effectiveHfToken,
+        },
         selectedModel: state.selectedEngineModel,
+        sttMode: velaSettings.sttMode,
+        hfToken: effectiveHfToken,
+        language: velaSettings.language,
+        captionHighlightColor: velaSettings.captionHighlightColor,
         allowHook: true,
         onModelProgress: (p) => {
           set({
@@ -2233,6 +2267,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
               status: p.status,
             },
           });
+          useVelaSettingsStore.getState().setActiveModelProgress(
+            p.progress < 100 && p.status !== 'ready'
+              ? {
+                  modelId: 'myriaaa/vela-ai-v5',
+                  file: p.file || 'ONNX',
+                  progress: p.progress,
+                  status: p.status,
+                }
+              : null
+          );
         },
         onStageEvent: updateStage,
       });
@@ -2348,6 +2392,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           speedBadgeRef,
           overlayBannerRefByIndex,
           brollRefByIndex,
+          captionHighlightColor: velaSettings.captionHighlightColor,
+          enableAnimatedCaptions: latest.enableAnimatedCaptions,
         });
         updateStage('plan', 'done', `${finalPlan.keepSegments.length} Segmente bereit`, 98);
       }
@@ -2413,6 +2459,30 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         })),
       };
 
+      const viralScore = updatedSummary
+        ? computeViralScore(updatedSummary.segments, mainAsset.duration)
+        : { score: 0, breakdown: '' };
+
+      const settingsStore = useVelaSettingsStore.getState();
+      settingsStore.appendMessageToActive(
+        {
+          id: userMsg.id,
+          role: 'user',
+          content: userMsg.content,
+          timestamp: userMsg.timestamp,
+          attachments: attached.length > 0 ? attached : undefined,
+        },
+        prompt
+      );
+      settingsStore.appendMessageToActive({
+        id: assistantMsg.id,
+        role: 'assistant',
+        content: finalPlan.summary,
+        timestamp: assistantMsg.timestamp,
+        velaClassificationId,
+      });
+      settingsStore.setActiveModelProgress(null);
+
       set((s) => ({
         mediaAssets: nextMediaAssets,
         tracks: nextTracks,
@@ -2434,6 +2504,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
                 ...s.velaClassificationsById,
                 [velaClassificationId]: {
                   summary: updatedSummary,
+                  viralScore,
                   mainAssetId: mainAsset.id,
                   audioMeta: res.audioMeta,
                   prompt,
@@ -2478,6 +2549,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         content: message,
         isError: true,
       };
+      useVelaSettingsStore.getState().appendMessageToActive({
+        id: errMsg.id,
+        role: 'assistant',
+        content: message,
+        timestamp: errMsg.timestamp,
+        isError: true,
+      });
+      useVelaSettingsStore.getState().setActiveModelProgress(null);
+
       set((s) => ({
         isAiExecuting: false,
         liveChecklist: [],
@@ -2604,7 +2684,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       updatedSegments,
       record.audioMeta,
       record.prompt,
-      { speedBadgeRef, overlayBannerRefByIndex, brollRefByIndex }
+      {
+        speedBadgeRef,
+        overlayBannerRefByIndex,
+        brollRefByIndex,
+        captionHighlightColor: useVelaSettingsStore.getState().settings.captionHighlightColor,
+        enableAnimatedCaptions: get().enableAnimatedCaptions,
+      }
     );
 
     const latest = get();
@@ -2628,6 +2714,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     const nextStats = computeCutPlanStats(updatedPlan, record.audioMeta.duration);
     const impact = computeAiImpactStats(record.audioMeta.duration, nextTracks);
 
+    const nextViralScore = computeViralScore(updatedSegments, record.audioMeta.duration);
+
     set((s) => ({
       mediaAssets: nextMediaAssets,
       tracks: nextTracks,
@@ -2642,6 +2730,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         [classificationId]: {
           ...record,
           summary: nextSummary,
+          viralScore: nextViralScore,
           refs: nextRefs,
           speedBadgeAssetId: nextBadgeId,
           bannerAssetIdsBySegIdx: nextBanners,
@@ -2724,8 +2813,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     }));
 
     try {
+      const renderTracks = state.enableAnimatedCaptions
+        ? state.tracks
+        : state.tracks.map((tr) => (tr.type === 'captions' ? { ...tr, hidden: true } : tr));
+
       const result = await renderTimelineWithFfmpeg(
-        state.tracks,
+        renderTracks,
         state.mediaAssets,
         {
           aspectRatio: state.aspectRatio,
@@ -2733,6 +2826,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           fps,
           voiceClarity: state.audioClarityEnabled,
           autoDucking: state.autoDuckingEnabled,
+          enableLoudnorm: state.enableLoudnorm,
+          enableSfxTransitions: state.enableSfxTransitions,
           reframe: state.reframe,
         },
         {
@@ -3130,6 +3225,43 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       s.comparison.mode === 'raw-original' || s.comparison.holdOriginal,
       { audioClarity: s.audioClarityEnabled, autoDucking: autoDuckingEnabled }
     );
+    s.triggerAutoSave();
+  },
+
+  setEnableLoudnorm: (enableLoudnorm) => {
+    set({ enableLoudnorm });
+    get().triggerAutoSave();
+  },
+
+  setEnableSfxTransitions: (enableSfxTransitions) => {
+    set({ enableSfxTransitions });
+    get().triggerAutoSave();
+  },
+
+  setEnableAnimatedCaptions: (enableAnimatedCaptions) => {
+    set((s) => ({
+      enableAnimatedCaptions,
+      tracks: s.tracks.map((tr) =>
+        tr.type === 'captions' ? { ...tr, hidden: !enableAnimatedCaptions } : tr
+      ),
+    }));
+    get().triggerAutoSave();
+  },
+
+  toggle916AutoReframe: () => {
+    const s = get();
+    const is916Fill = s.aspectRatio === '9:16' && s.reframe.fillMode === 'fill';
+    if (is916Fill) {
+      set({
+        aspectRatio: '16:9',
+        reframe: { fillMode: 'fit', focusX: 0, focusY: 0 },
+      });
+    } else {
+      set({
+        aspectRatio: '9:16',
+        reframe: { fillMode: 'fill', focusX: 0, focusY: 0 },
+      });
+    }
     s.triggerAutoSave();
   },
 

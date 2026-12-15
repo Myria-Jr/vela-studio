@@ -236,3 +236,61 @@ export async function extractMono16kWavBase64(
     note: 'Keine decodierbare Audiospur gefunden.',
   };
 }
+
+/** Resamples a decoded AudioBuffer cleanly to 16 kHz mono Float32Array PCM for browser Whisper ONNX. */
+function resampleBufferTo16kMono(buffer: AudioBuffer): Float32Array | null {
+  try {
+    const srcRate = buffer.sampleRate;
+    const targetRate = 16000;
+    const totalSamples = Math.floor((buffer.length / srcRate) * targetRate);
+    if (totalSamples < 800) return null;
+
+    const ch0 = buffer.getChannelData(0);
+    const ch1 = buffer.numberOfChannels > 1 ? buffer.getChannelData(1) : null;
+    const out = new Float32Array(totalSamples);
+    const ratio = srcRate / targetRate;
+    for (let i = 0; i < totalSamples; i++) {
+      const idx = Math.min(ch0.length - 1, Math.floor(i * ratio));
+      out[i] = ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx];
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Extracts 16 kHz mono Float32 PCM samples from a MediaAsset for local Whisper ONNX STT.
+ * Uses `asset.audioBuffer` if available or decodes via Web Audio API.
+ */
+export async function extractMono16kFloat32(
+  asset: MediaAsset,
+  onStatus?: (msg: string) => void
+): Promise<Float32Array | null> {
+  if (asset.audioBuffer) {
+    onStatus?.('Bereite 16 kHz Mono-Audio für lokales Whisper ONNX vor…');
+    return resampleBufferTo16kMono(asset.audioBuffer);
+  }
+
+  if (typeof window !== 'undefined' && asset.file) {
+    try {
+      onStatus?.('Decodiere Audiospur lokal via Web Audio…');
+      const Ctx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        const ctx = new Ctx();
+        try {
+          const arrBuf = await asset.file.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arrBuf);
+          return resampleBufferTo16kMono(decoded);
+        } finally {
+          await ctx.close().catch(() => {});
+        }
+      }
+    } catch {
+      // Video container audio codec might not decode in AudioContext
+    }
+  }
+  return null;
+}

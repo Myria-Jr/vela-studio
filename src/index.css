@@ -282,3 +282,127 @@ input[type='range'].vela-slider::-moz-range-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.26);
 }
+
+/* ============================================================================
+ * Liquid Glass × Vercel × Stripe Ambient Mesh & Realistic Water Motion
+ * ============================================================================ */
+
+.liquid-glass-surface {
+  background: rgba(15, 16, 20, 0.72);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 20px 50px -18px rgba(0, 0, 0, 0.85);
+}
+
+.stripe-mesh-bg {
+  position: relative;
+  isolation: isolate;
+}
+
+.stripe-mesh-bg::before {
+  content: '';
+  position: fixed;
+  inset: -15%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(45% 42% at 18% 18%, rgba(14, 165, 233, 0.085), transparent 72%),
+    radial-gradient(42% 40% at 84% 22%, rgba(99, 102, 241, 0.075), transparent 72%),
+    radial-gradient(48% 38% at 52% 88%, rgba(56, 189, 248, 0.055), transparent 74%);
+  animation: velaStripeMeshDrift 22s ease-in-out infinite alternate;
+  transform: translate3d(0, 0, 0);
+}
+
+@keyframes velaStripeMeshDrift {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(1.5%, 1.2%, 0) scale(1.04);
+  }
+}
+
+.vela-water-caustics {
+  animation: velaWaterDrift 7.5s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+.vela-water-shimmer {
+  animation: velaCausticShimmer 4.8s ease-in-out infinite alternate;
+}
+
+@keyframes velaWaterDrift {
+  0% {
+    transform: translate3d(-1px, -0.8px, 0);
+  }
+  100% {
+    transform: translate3d(1.4px, 1.2px, 0);
+  }
+}
+
+@keyframes velaCausticShimmer {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0.92;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stripe-mesh-bg::before,
+  .vela-water-caustics,
+  .vela-water-shimmer {
+    animation: none !important;
+  }
+}
+
+/* Light Theme Override when user picks Light (or System in light mode) */
+html.light body,
+html.light #root,
+html.light .obsidian-canvas {
+  background-color: #f6f7f9;
+  color: #09090b;
+}
+
+html.light .obsidian-canvas {
+  background:
+    radial-gradient(ellipse 75% 42% at 50% -10%, rgba(14, 165, 233, 0.09), transparent 68%),
+    #f6f7f9;
+}
+
+html.light .liquid-glass,
+html.light .liquid-glass-elevated,
+html.light .liquid-glass-surface,
+html.light .vercel-card {
+  background: rgba(255, 255, 255, 0.84);
+  color: #09090b;
+  border-color: rgba(15, 23, 42, 0.10);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.9),
+    0 18px 40px -18px rgba(15, 23, 42, 0.14);
+}
+
+html.light .text-white,
+html.light .text-\[\#EDEDED\] {
+  color: #09090b;
+}
+
+html.light .studio-btn-primary {
+  background: #09090b;
+  color: #ffffff !important;
+  border-color: #09090b;
+}
+
+html.light .studio-btn-primary .text-black {
+  color: #ffffff;
+}
+
+html.light .vercel-btn-secondary {
+  background: rgba(255, 255, 255, 0.9);
+  color: #09090b;
+  border-color: rgba(15, 23, 42, 0.14);
+}

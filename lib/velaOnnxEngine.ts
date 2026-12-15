@@ -324,6 +324,7 @@ export async function classifySegmentsWithVelaV5(
   segments: TranscriptSegmentInput[],
   options?: {
     userPrompt?: string;
+    hfToken?: string;
     onModelProgress?: (p: VelaModelLoadProgress) => void;
     onClassifyProgress?: (done: number, total: number) => void;
   }
@@ -333,6 +334,46 @@ export async function classifySegmentsWithVelaV5(
     throw new Error(
       'Keine transkribierten Sprachsegmente vorhanden. myriaaa/vela-ai-v5 benötigt echtes Whisper-Transkript — es werden keine Fake-Schnitte erzeugt.'
     );
+  }
+
+  // Prefer dedicated Web Worker in browser so ONNX downloads & inference never freeze the UI
+  if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+    const { classifySegmentsInWorker } = await import(
+      '../src/workers/velaAiWorkerClient.ts'
+    );
+    const workerRes = await classifySegmentsInWorker({
+      segments: formatted.map((s) => ({ index: s.index, modelInput: s.modelInput })),
+      hfToken: options?.hfToken,
+      onProgress: options?.onModelProgress,
+      onClassifyProgress: options?.onClassifyProgress,
+    });
+
+    const byIndex = new Map(workerRes.results.map((r) => [r.index, r.scores]));
+    const classified: VelaClassifiedSegment[] = formatted.map((seg) => {
+      const rawRows = byIndex.get(seg.index) || [];
+      const scores: VelaLabelScore[] = rawRows
+        .map((r) => ({
+          label: normalizeVelaLabel(r.label),
+          score: Number((r.score || 0).toFixed(4)),
+        }))
+        .sort((a, b) => b.score - a.score);
+      const top = scores[0] || { label: 'KEEP' as VelaCutLabel, score: 0 };
+      return {
+        ...seg,
+        label: top.label,
+        confidence: top.score,
+        scores,
+        overlayBannerText: buildOverlayBannerText(seg.text),
+        brollPrompt: buildBrollPromptFromSegment(seg.text, options?.userPrompt),
+      };
+    });
+
+    return {
+      modelId: VELA_HF_MODEL_ID,
+      dtype: workerRes.dtype,
+      counts: summarizeCounts(classified),
+      segments: classified,
+    };
   }
 
   const { classifier, dtype } = await loadVelaV5Classifier(options?.onModelProgress);
@@ -386,6 +427,8 @@ export function classifiedSegmentsToCutPlan(
     brollRefByIndex?: Map<number, string>;
     overlayBannerRefByIndex?: Map<number, string>;
     speedBadgeRef?: string;
+    captionHighlightColor?: string;
+    enableAnimatedCaptions?: boolean;
   }
 ): CutPlan {
   const duration = Math.max(0.5, audioMeta.duration);
@@ -522,11 +565,15 @@ export function classifiedSegmentsToCutPlan(
     overlays,
     captions: {
       presetId: captionPreset,
-      lines: transcriptLines.map((l) => ({
-        start: l.start,
-        end: l.end,
-        text: l.text,
-      })),
+      highlightColor: refs?.captionHighlightColor,
+      lines:
+        refs?.enableAnimatedCaptions === false
+          ? []
+          : transcriptLines.map((l) => ({
+              start: l.start,
+              end: l.end,
+              text: l.text,
+            })),
     },
     audio: {
       voiceGainDb: 1.5,

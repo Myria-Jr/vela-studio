@@ -287,6 +287,9 @@ export function cutPlanToTracks({
   // 3) Captions — word timings mapped through cut & segment speeds
   const styleKey = CAPTION_PRESET_MAP[plan.captions.presetId] || 'tiktok-storyteller';
   const style: CaptionStyle = { ...(CAPTION_STYLE_PRESETS[styleKey] || CAPTION_STYLE_PRESETS['hormozi-pop']) };
+  if (plan.captions.highlightColor) {
+    style.activeWordColor = plan.captions.highlightColor;
+  }
   const allWords = plan.transcript.flatMap((l) => l.words || []);
   const captionClips: TimelineClip[] = [];
   for (const line of plan.captions.lines) {

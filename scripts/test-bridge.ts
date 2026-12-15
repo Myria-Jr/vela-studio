@@ -12,6 +12,13 @@ import {
   STUDIO_MODELS,
 } from '../src/billing/plans.ts';
 import {
+  buildSearchFollowupPrompt,
+  buildVelaSystemPrompt,
+  computeViralScore,
+  extractMemoryCommands,
+  extractSearchCommand,
+} from '../lib/velaChatOrchestrator.ts';
+import {
   classifiedSegmentsToCutPlan,
   formatSegmentsForVelaV5,
   isRetakeSegment,
@@ -468,7 +475,60 @@ async function main() {
   assert.ok(velaJob.filterComplex.includes('overlay='), 'Badge/Banner/B-Roll overlays must be composited');
   assert.ok(velaJob.filterComplex.includes('ass=subs.ass:fontsdir=fonts'), 'ASS subtitles with bundled fonts must be burned in');
 
-  console.log('[test-bridge] PASS — Modular lib/ai-engine.ts, myriaaa/vela-ai-v5 formatter + all 6 FFmpeg commands verified.');
+  // 9) Chat orchestrator (Memory injection, [SAVE_MEMORY], [SEARCH], Viral-Score, 9:16 + loudnorm toggle)
+  const sysPrompt = buildVelaSystemPrompt({
+    memories: [
+      { id: 'm1', content: 'Bevorzugt schnelle Gaming-Cuts in 9:16', createdAt: '', updatedAt: '', source: 'manual', enabled: true },
+      { id: 'm2', content: 'Deaktivierte Notiz', createdAt: '', updatedAt: '', source: 'manual', enabled: false },
+    ],
+    personalization: {
+      aboutMe: 'Video-Creator aus Berlin',
+      customInstructions: 'Immer kurz antworten.',
+      responseStyle: 'concise',
+      defaultCutProfile: 'gaming-leaker',
+    },
+    memoryEnabled: true,
+    webSearchEnabled: true,
+    lang: 'de',
+  });
+  assert.ok(sysPrompt.includes('Bevorzugt schnelle Gaming-Cuts in 9:16'));
+  assert.ok(!sysPrompt.includes('Deaktivierte Notiz'));
+  assert.ok(sysPrompt.includes('[SAVE_MEMORY:'));
+  assert.ok(sysPrompt.includes('[SEARCH:'));
+
+  const parsedMem = extractMemoryCommands(
+    'Klar, merke ich mir!\n[SAVE_MEMORY: Nutzer schneidet Fortnite-Shorts in 9:16] Bis gleich!'
+  );
+  assert.equal(parsedMem.savedFacts.length, 1);
+  assert.equal(parsedMem.savedFacts[0], 'Nutzer schneidet Fortnite-Shorts in 9:16');
+  assert.ok(!parsedMem.cleanedText.includes('SAVE_MEMORY'));
+
+  const parsedSearch = extractSearchCommand('[SEARCH: TikTok Retention 2026]');
+  assert.equal(parsedSearch.query, 'TikTok Retention 2026');
+  assert.ok(
+    buildSearchFollowupPrompt('Wie halte ich Zuschauer?', 'TikTok Retention 2026', [
+      { title: 'Retention Guide', snippet: 'Hook in 2s', url: 'https://example.com', domain: 'example.com', source: 'duckduckgo' },
+    ]).includes('Hook in 2s')
+  );
+
+  const viral = computeViralScore(syntheticClassified, 15);
+  assert.ok(viral.score >= 10 && viral.score <= 99);
+
+  const job916NoLoudnorm = compileTimelineToFfmpeg(velaTracks, velaAssets, {
+    aspectRatio: '9:16',
+    resolution: '1080p',
+    fps: 30,
+    voiceClarity: true,
+    autoDucking: false,
+    enableLoudnorm: false,
+    reframe: { fillMode: 'fill', focusX: 0, focusY: 0 },
+  });
+  assert.equal(job916NoLoudnorm.width, 1080);
+  assert.equal(job916NoLoudnorm.height, 1920);
+  assert.ok(job916NoLoudnorm.filterComplex.includes('crop=1080:1920'));
+  assert.ok(!job916NoLoudnorm.filterComplex.includes('loudnorm='));
+
+  console.log('[test-bridge] PASS — Orchestrator, Memory, Search, Viral-Score, myriaaa/vela-ai-v5 + 9:16/loudnorm FFmpeg verified.');
 }
 
 main();

@@ -1,15 +1,10 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ApiSettingsModal } from './components/ApiSettingsModal';
 import { ExportModal } from './components/ExportModal';
 import { ManualInspectorPanel } from './components/ManualInspectorPanel';
-import { MultiTrackTimeline } from './components/MultiTrackTimeline';
 import { WindowsTitlebar } from './components/desktop/WindowsTitlebar';
+import { VelaSettingsModal } from './components/settings/VelaSettingsModal';
 import { MediaSheet } from './components/studio/MediaSheet';
-import { MobileBottomNav } from './components/studio/MobileBottomNav';
-import { PureAiStage } from './components/studio/PureAiStage';
-import { StudioDirectorSheet } from './components/studio/StudioDirectorSheet';
-import { StudioHeader } from './components/studio/StudioHeader';
 import { HelpShortcutsModal } from './components/tutorial/HelpShortcutsModal';
 import { InteractiveTutorial } from './components/tutorial/InteractiveTutorial';
 import { PrivacyNoticeBanner } from './components/ui/PrivacyNoticeBanner';
@@ -20,22 +15,54 @@ import { LandingView } from './components/views/LandingView';
 import { LegalModal } from './components/views/LegalModal';
 import { PricingModal } from './components/views/PricingModal';
 import { ProjectHubView } from './components/views/ProjectHubView';
+import { VelaWorkspace } from './components/workspace/VelaWorkspace';
 import { useSpecularPointer } from './hooks/useSpecularPointer';
+import { setLanguage } from './i18n/useI18n';
 import { useEditorStore } from './store/useEditorStore';
+import { useVelaSettingsStore } from './store/useVelaSettingsStore';
 import { applyMaterialYouTheme } from './utils/materialYouTheme';
 
 export function App() {
   const currentRoute = useEditorStore((s) => s.currentRoute);
   const ambientColors = useEditorStore((s) => s.ambientColors);
   const isManualTimelineOpen = useEditorStore((s) => s.isManualTimelineOpen);
-  const isAiSheetOpen = useEditorStore((s) => s.isAiSheetOpen);
   const activeMobileSheet = useEditorStore((s) => s.activeMobileSheet);
   const setAiSheetOpen = useEditorStore((s) => s.setAiSheetOpen);
   const setActiveMobileSheet = useEditorStore((s) => s.setActiveMobileSheet);
   const addChatAttachments = useEditorStore((s) => s.addChatAttachments);
   const hydrateFromPersistentStorage = useEditorStore((s) => s.hydrateFromPersistentStorage);
 
+  const velaTheme = useVelaSettingsStore((s) => s.settings.theme);
+  const velaLanguage = useVelaSettingsStore((s) => s.settings.language);
+  const setWorkspaceMode = useVelaSettingsStore((s) => s.setWorkspaceMode);
+
   useSpecularPointer();
+
+  // Apply Dark / System / Light theme & DE/EN language cleanly
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = (isLight: boolean) => {
+      root.classList.toggle('light', isLight);
+      root.classList.toggle('dark', !isLight);
+    };
+    if (velaTheme === 'light') {
+      apply(true);
+      return;
+    }
+    if (velaTheme === 'dark') {
+      apply(false);
+      return;
+    }
+    const mq = window.matchMedia?.('(prefers-color-scheme: light)');
+    apply(Boolean(mq?.matches));
+    const onChange = (e: MediaQueryListEvent) => apply(e.matches);
+    mq?.addEventListener?.('change', onChange);
+    return () => mq?.removeEventListener?.('change', onChange);
+  }, [velaTheme]);
+
+  useEffect(() => {
+    setLanguage(velaLanguage);
+  }, [velaLanguage]);
 
   // Hydrate persistent library, saved creator styles, and media blobs on launch
   useEffect(() => {
@@ -108,6 +135,7 @@ export function App() {
       await addChatAttachments(e.dataTransfer.files);
       if (currentRoute === 'studio') {
         setAiSheetOpen(true);
+        setWorkspaceMode('chat');
       }
     }
   };
@@ -177,62 +205,13 @@ export function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="w-full h-full grid grid-rows-[auto_minmax(0,1fr)_auto] p-2.5 sm:p-3.5 gap-2.5 sm:gap-3 overflow-hidden"
+              className="w-full h-full"
             >
-              {/* Row 1: Collision-Free Header */}
-              <StudioHeader />
-
-              {/* Row 2: Uncropped Cinema Stage + Optional Desktop Studio Director Side Sheet */}
-              <main className="min-h-0 min-w-0 flex items-stretch gap-3 overflow-hidden">
-                <PureAiStage />
-
-                <AnimatePresence>
-                  {isAiSheetOpen && (
-                    <div className="hidden lg:flex h-full min-h-0">
-                      <StudioDirectorSheet
-                        variant="desktop-side"
-                        onClose={() => setAiSheetOpen(false)}
-                      />
-                    </div>
-                  )}
-                </AnimatePresence>
-              </main>
-
-              {/* Row 3: Optional Fine-Tune Timeline + Mobile Bottom Nav */}
-              <div className="flex flex-col gap-2 shrink-0 min-w-0">
-                <AnimatePresence>
-                  {isManualTimelineOpen && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ type: 'spring', stiffness: 360, damping: 32 }}
-                      className="overflow-hidden"
-                    >
-                      <MultiTrackTimeline />
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-                <MobileBottomNav />
-              </div>
+              <VelaWorkspace />
             </motion.div>
           )}
         </AnimatePresence>
       </div>
-
-      {/* Mobile & Tablet Draggable Bottom Sheet for Studio Director */}
-      <AnimatePresence>
-        {(activeMobileSheet === 'ai' || activeMobileSheet === 'clone') && (
-          <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm lg:hidden">
-            <div className="absolute inset-0" onClick={() => setActiveMobileSheet('none')} />
-            <StudioDirectorSheet
-              variant="mobile-sheet"
-              onClose={() => setActiveMobileSheet('none')}
-            />
-          </div>
-        )}
-      </AnimatePresence>
 
       {/* Media Library Sheet */}
       <AnimatePresence>
@@ -248,10 +227,10 @@ export function App() {
         )}
       </AnimatePresence>
 
-      {/* Walkthrough, Help, Engine, Export, Pricing & Legal Modals */}
+      {/* Walkthrough, Help, Settings, Export, Pricing & Legal Modals */}
       <InteractiveTutorial />
       <HelpShortcutsModal />
-      <ApiSettingsModal />
+      <VelaSettingsModal />
       <ExportModal />
       <PricingModal />
       <LegalModal />

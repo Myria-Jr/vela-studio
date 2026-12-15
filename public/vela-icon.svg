@@ -1,14 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
-  <rect width="100" height="100" rx="22" fill="#000000" />
-  <path
-    d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z"
-    fill="#171717"
-    stroke="#B0B0B0"
-    stroke-width="2.2"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M43.5 22 H85 L64.8 57 Q49.5 41 43.5 22 Z"
-    fill="#F5F5F5"
-  />
+  <rect width="100" height="100" rx="22" fill="#050608" />
+  <defs>
+    <linearGradient id="velaFavWater" x1="16%" y1="18%" x2="72%" y2="88%">
+      <stop offset="0%" stop-color="#7DD3FC" />
+      <stop offset="30%" stop-color="#0EA5E9" />
+      <stop offset="70%" stop-color="#0369A1" />
+      <stop offset="100%" stop-color="#021526" />
+    </linearGradient>
+    <linearGradient id="velaFavPrism" x1="38%" y1="16%" x2="88%" y2="62%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="60%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#BAE6FD" />
+    </linearGradient>
+    <clipPath id="velaFavClip">
+      <path d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#velaFavClip)">
+    <path d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z" fill="url(#velaFavWater)" />
+    <path d="M14 34 Q31 28 45 45 T64 66" stroke="rgba(224,242,254,0.75)" stroke-width="4" stroke-linecap="round" fill="none" />
+    <path d="M38.5 22 Q45.5 44 62.2 61.5" stroke="rgba(186,230,253,0.75)" stroke-width="2" stroke-linecap="round" fill="none" />
+    <path d="M16 23.2 H37.8" stroke="rgba(255,255,255,0.9)" stroke-width="1.6" stroke-linecap="round" />
+  </g>
+  <path d="M15 22 H38.5 Q45.5 44 62.2 61.5 L50 82.5 Z" stroke="rgba(186,230,253,0.78)" stroke-width="1.4" stroke-linejoin="round" />
+  <path d="M43.5 22 H85 L64.8 57 Q49.5 41 43.5 22 Z" fill="url(#velaFavPrism)" stroke="rgba(255,255,255,0.92)" stroke-width="1.1" stroke-linejoin="round" />
 </svg>

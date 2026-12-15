@@ -1,17 +1,23 @@
 import React, { useState } from 'react';
 import {
+  Captions,
   CheckCircle2,
   Film,
+  Flame,
   Image as ImageIcon,
   Layers,
   Loader2,
+  Maximize2,
   Scissors,
+  Sparkles,
   Type,
+  Volume2,
   Zap,
   ZoomIn,
 } from 'lucide-react';
 import { VELA_CUT_LABELS, type VelaCutLabel } from '../../../lib/velaOnnxEngine';
 import { useEditorStore } from '../../store/useEditorStore';
+import { useVelaSettingsStore } from '../../store/useVelaSettingsStore';
 import { formatShortSec } from '../../utils/timecode';
 
 const LABEL_META: Record<
@@ -55,7 +61,7 @@ const LABEL_META: Record<
   },
   BROLL: {
     short: 'BROLL',
-    chipClass: 'border-zinc-300/35 bg-zinc-400/15 text-zinc-100',
+    chipClass: 'border-sky-300/35 bg-sky-500/15 text-sky-200',
     desc: 'B-Roll Overlay',
     icon: ImageIcon,
   },
@@ -71,48 +77,74 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
     entry ? s.cutPlansById[entry.cutPlanId] : undefined
   );
   const mediaAssets = useEditorStore((s) => s.mediaAssets);
+  const aspectRatio = useEditorStore((s) => s.aspectRatio);
+  const reframe = useEditorStore((s) => s.reframe);
+  const enableLoudnorm = useEditorStore((s) => s.enableLoudnorm);
+  const enableSfxTransitions = useEditorStore((s) => s.enableSfxTransitions);
+  const enableAnimatedCaptions = useEditorStore((s) => s.enableAnimatedCaptions);
+
   const updateVelaSegmentLabel = useEditorStore((s) => s.updateVelaSegmentLabel);
   const seekToVelaSegment = useEditorStore((s) => s.seekToVelaSegment);
   const startFfmpegRender = useEditorStore((s) => s.startFfmpegRender);
   const renderJob = useEditorStore((s) => s.renderJob);
+  const toggle916AutoReframe = useEditorStore((s) => s.toggle916AutoReframe);
+  const setEnableLoudnorm = useEditorStore((s) => s.setEnableLoudnorm);
+  const setEnableSfxTransitions = useEditorStore((s) => s.setEnableSfxTransitions);
+  const setEnableAnimatedCaptions = useEditorStore((s) => s.setEnableAnimatedCaptions);
+
+  const highlightColor = useVelaSettingsStore((s) => s.settings.captionHighlightColor);
+  const defaultExportRes = useVelaSettingsStore((s) => s.settings.defaultExportResolution);
 
   const [filterLabel, setFilterLabel] = useState<VelaCutLabel | 'ALL'>('ALL');
 
   if (!entry) return null;
 
-  const { summary, isUpdating } = entry;
+  const { summary, isUpdating, viralScore } = entry;
   const isRendering = renderJob.status === 'loading' || renderJob.status === 'rendering';
+  const is916Active = aspectRatio === '9:16' && reframe.fillMode === 'fill';
   const visibleSegments =
     filterLabel === 'ALL'
       ? summary.segments
       : summary.segments.filter((s) => s.label === filterLabel);
 
   return (
-    <div className="mt-2.5 rounded-[10px] bg-black border border-white/[0.14] overflow-hidden">
-      {/* Header */}
-      <div className="px-3 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 bg-[#070708]">
+    <div className="mt-3 rounded-[14px] liquid-glass-surface overflow-hidden">
+      {/* Header with Viral Score Badge */}
+      <div className="px-3.5 py-2.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 bg-black/40">
         <div className="flex items-center gap-2 min-w-0">
-          <Layers className="w-3.5 h-3.5 text-white shrink-0" />
-          <span className="font-mono text-[10.5px] font-semibold text-white truncate">
+          <Layers className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+          <span className="font-mono text-[11px] font-semibold text-white truncate">
             {summary.modelId}
           </span>
           <span className="font-mono text-[9.5px] px-1.5 py-0.5 rounded bg-white/[0.08] text-[#A1A1A1] uppercase shrink-0">
             ONNX {summary.dtype}
           </span>
         </div>
-        <span className="font-mono text-[10px] text-[#888888] tabular-timecode shrink-0">
-          {cutPlanEntry
-            ? `${cutPlanEntry.stats.finalDuration.toFixed(1)}s Finale`
-            : `${summary.segments.length} Clips`}
-        </span>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {viralScore && viralScore.score > 0 && (
+            <span
+              title={viralScore.breakdown}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 font-mono text-[10px] font-semibold text-emerald-200 tabular-timecode"
+            >
+              <Flame className="w-3 h-3 text-emerald-300" />
+              <span>Viral-Score {viralScore.score}/100</span>
+            </span>
+          )}
+          <span className="font-mono text-[10px] text-[#888888] tabular-timecode">
+            {cutPlanEntry
+              ? `${cutPlanEntry.stats.finalDuration.toFixed(1)}s Finale`
+              : `${summary.segments.length} Clips`}
+          </span>
+        </div>
       </div>
 
-      {/* 6 Label Counters (clickable filters) */}
-      <div className="px-3 py-2 border-b border-white/[0.07] bg-[#050506] flex flex-wrap gap-1.5">
+      {/* 6 Label Counters */}
+      <div className="px-3.5 py-2 border-b border-white/[0.07] bg-black/25 flex flex-wrap gap-1.5">
         <button
           type="button"
           onClick={() => setFilterLabel('ALL')}
-          className={`px-2 py-1 rounded-[6px] border font-mono text-[10px] transition ${
+          className={`px-2 py-1 rounded-[7px] border font-mono text-[10px] transition ${
             filterLabel === 'ALL'
               ? 'bg-white text-black border-white font-semibold'
               : 'bg-white/[0.03] border-white/[0.10] text-[#A1A1A1] hover:text-white'
@@ -129,7 +161,7 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
               key={lbl}
               type="button"
               onClick={() => setFilterLabel(active ? 'ALL' : lbl)}
-              className={`px-2 py-1 rounded-[6px] border font-mono text-[10px] transition whitespace-nowrap ${
+              className={`px-2 py-1 rounded-[7px] border font-mono text-[10px] transition whitespace-nowrap ${
                 active
                   ? 'bg-white text-black border-white font-semibold'
                   : cnt > 0
@@ -143,7 +175,7 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
         })}
       </div>
 
-      {/* Clickable Segment List with Confidence & Interactive Label Dropdown */}
+      {/* Clickable Segment Rows with Dropdown */}
       <div className="max-h-[260px] overflow-y-auto divide-y divide-white/[0.06]">
         {visibleSegments.map((seg) => {
           const meta = LABEL_META[seg.label];
@@ -156,7 +188,7 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
           return (
             <div
               key={seg.index}
-              className="px-3 py-2.5 hover:bg-white/[0.025] transition space-y-1.5"
+              className="px-3.5 py-2.5 hover:bg-white/[0.03] transition space-y-1.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -189,7 +221,7 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
                         e.target.value as VelaCutLabel
                       )
                     }
-                    className={`h-7 rounded-[6px] px-2 font-mono text-[10px] font-semibold border outline-none bg-[#0A0A0C] cursor-pointer ${meta.chipClass}`}
+                    className={`h-7 rounded-[7px] px-2 font-mono text-[10px] font-semibold border outline-none bg-[#0A0A0C] cursor-pointer ${meta.chipClass}`}
                   >
                     {VELA_CUT_LABELS.map((opt) => (
                       <option key={opt} value={opt} className="bg-[#09090B] text-white">
@@ -200,19 +232,15 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
                 </div>
               </div>
 
-              {/* Real Transcript Text */}
               <p
                 onClick={() => seekToVelaSegment(classificationId, seg.index)}
-                className={`text-[11.5px] leading-snug cursor-pointer ${
-                  seg.label === 'CUT'
-                    ? 'line-through text-[#666666]'
-                    : 'text-[#E4E4E7]'
+                className={`text-[12px] leading-snug cursor-pointer ${
+                  seg.label === 'CUT' ? 'line-through text-[#666666]' : 'text-[#E4E4E7]'
                 }`}
               >
                 {seg.text}
               </p>
 
-              {/* Extracted Audio/Speech Features (exact training values) */}
               <div className="flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] text-[#71717A]">
                 <span>PAUSE {seg.pauseSec.toFixed(1)}s</span>
                 <span>·</span>
@@ -226,7 +254,6 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
                 )}
               </div>
 
-              {/* Real B-Roll Asset Preview / Honest Notice */}
               {seg.label === 'BROLL' && (
                 <div className="pt-1 flex items-center gap-2">
                   {brollAsset?.objectUrl && (
@@ -250,8 +277,67 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
         })}
       </div>
 
-      {/* Primary Render Footer */}
-      <div className="px-3 py-2.5 border-t border-white/[0.08] bg-[#070708] flex items-center justify-between gap-2">
+      {/* Pro FFmpeg Refinement Toggles */}
+      <div className="px-3.5 py-2.5 border-t border-white/[0.08] bg-black/30 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={toggle916AutoReframe}
+          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border font-mono text-[10px] transition ${
+            is916Active
+              ? 'border-sky-400/50 bg-sky-500/15 text-sky-200 font-semibold'
+              : 'border-white/[0.12] bg-white/[0.03] text-[#A1A1AA] hover:text-white'
+          }`}
+        >
+          <Maximize2 className="w-3 h-3" />
+          <span>9:16 Auto-Reframe</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setEnableLoudnorm(!enableLoudnorm)}
+          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border font-mono text-[10px] transition ${
+            enableLoudnorm
+              ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 font-semibold'
+              : 'border-white/[0.12] bg-white/[0.03] text-[#A1A1AA] hover:text-white'
+          }`}
+        >
+          <Volume2 className="w-3 h-3" />
+          <span>Audio loudnorm</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setEnableAnimatedCaptions(!enableAnimatedCaptions)}
+          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border font-mono text-[10px] transition ${
+            enableAnimatedCaptions
+              ? 'border-white/40 bg-white/10 text-white font-semibold'
+              : 'border-white/[0.12] bg-white/[0.03] text-[#A1A1AA] hover:text-white'
+          }`}
+        >
+          <Captions className="w-3 h-3" />
+          <span>.ass-Untertitel</span>
+          <span
+            className="w-2 h-2 rounded-full border border-white/30"
+            style={{ backgroundColor: highlightColor }}
+          />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setEnableSfxTransitions(!enableSfxTransitions)}
+          className={`inline-flex items-center gap-1.5 px-2.5 h-7 rounded-full border font-mono text-[10px] transition ${
+            enableSfxTransitions
+              ? 'border-amber-300/40 bg-amber-400/15 text-amber-200 font-semibold'
+              : 'border-white/[0.12] bg-white/[0.03] text-[#A1A1AA] hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3 h-3" />
+          <span>SFX-Übergänge</span>
+        </button>
+      </div>
+
+      {/* Footer Render CTA */}
+      <div className="px-3.5 py-2.5 border-t border-white/[0.08] bg-black/50 flex items-center justify-between gap-2">
         <div className="text-[10.5px] text-[#A1A1A1] min-w-0 truncate">
           {isUpdating
             ? 'Aktualisiere Timeline & Assets…'
@@ -263,9 +349,13 @@ export const VelaDecisionCard: React.FC<VelaDecisionCardProps> = ({ classificati
           type="button"
           disabled={isRendering || isUpdating}
           onClick={() =>
-            startFfmpegRender({ resolution: '1080p', fps: 30, autoDownload: true })
+            startFfmpegRender({
+              resolution: defaultExportRes,
+              fps: 30,
+              autoDownload: true,
+            })
           }
-          className="studio-btn-primary rounded-[8px] px-3.5 h-8 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+          className="studio-btn-primary rounded-[9px] px-3.5 h-8 text-[11.5px] font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50"
         >
           {isRendering ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

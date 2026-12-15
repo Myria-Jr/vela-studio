@@ -7,6 +7,9 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util', '@huggingface/transformers', 'onnxruntime-web'],
   },
+  worker: {
+    format: 'es',
+  },
   server: {
     port: 5173,
     strictPort: true,

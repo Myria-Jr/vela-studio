@@ -14,6 +14,10 @@ export interface FfmpegCompileOptions {
   fps: 24 | 30 | 60;
   voiceClarity: boolean;
   autoDucking: boolean;
+  /** True (default) enables FFmpeg EBU R128 `loudnorm=I=-14:TP=-1.5:LRA=11` audio normalization */
+  enableLoudnorm?: boolean;
+  /** True enables subtle transition polish across cut boundaries */
+  enableSfxTransitions?: boolean;
   reframe?: ReframeSettings;
 }
 
@@ -359,10 +363,14 @@ export function compileTimelineToFfmpeg(
     currentVideoPad = fmtPad;
   }
 
-  // 4) Broadcast Voice Clarity + Music Bed + Sidechain Ducking + -14 LUFS Loudness
+  // 4) Broadcast Voice Clarity + Music Bed + Sidechain Ducking + Optional -14 LUFS Loudnorm
+  const loudnormEnabled = options.enableLoudnorm !== false;
+  const loudnormSuffix = loudnormEnabled ? ',loudnorm=I=-14:TP=-1.5:LRA=11' : '';
+  const sfxPolish =
+    options.enableSfxTransitions && mainClips.length > 1 ? ',acompressor=threshold=-20dB:ratio=2:attack=8:release=120' : '';
   const clarityChain = options.voiceClarity
-    ? `highpass=f=85,equalizer=f=3200:t=h:w=1.2:g=3,acompressor=threshold=-18dB:ratio=3:attack=10:release=140`
-    : `anull`;
+    ? `highpass=f=85,equalizer=f=3200:t=h:w=1.2:g=3,acompressor=threshold=-18dB:ratio=3:attack=10:release=140${sfxPolish}`
+    : `anull${sfxPolish}`;
 
   const musicClips = (audioTrack && !audioTrack.muted ? audioTrack.clips : []).filter(
     (c) => !c.muted && c.assetId && c.startTime < timelineDuration
@@ -408,17 +416,17 @@ export function compileTimelineToFfmpeg(
         `[mus_pre][voice_key]sidechaincompress=threshold=0.035:ratio=7:attack=25:release=320[mus_duck]`
       );
       filters.push(
-        `[voice_mix][mus_duck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100[${finalAudioPad}]`
+        `[voice_mix][mus_duck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0${loudnormSuffix},aresample=44100[${finalAudioPad}]`
       );
     } else {
       filters.push(`[${rawVoicePad}]${clarityChain}[voice_mix]`);
       filters.push(
-        `[voice_mix][mus_pre]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100[${finalAudioPad}]`
+        `[voice_mix][mus_pre]amix=inputs=2:duration=first:dropout_transition=0:normalize=0${loudnormSuffix},aresample=44100[${finalAudioPad}]`
       );
     }
   } else {
     filters.push(
-      `[${rawVoicePad}]${clarityChain},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=44100[${finalAudioPad}]`
+      `[${rawVoicePad}]${clarityChain}${loudnormSuffix},aresample=44100[${finalAudioPad}]`
     );
   }
 
